@@ -1,1 +1,48 @@
 *{box-sizing:border-box}html,body{margin:0;min-height:100%;font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;background:#f7f8fa;color:#20242c}.shell{display:flex;min-height:100vh}.sidebar{width:248px;background:#fff;border-right:1px solid #e9ebef;padding:22px 16px;display:flex;flex-direction:column}.brand{display:flex;align-items:center;gap:11px;padding:2px 8px 28px}.brandIcon{width:39px;height:39px;border-radius:12px;background:#202b45;color:#fff;display:grid;place-items:center}.brand b{display:block;font-size:18px}.brand small{display:block;color:#9299a5;font-size:9px;letter-spacing:1.2px;margin-top:3px}.newChat{height:42px;border:0;border-radius:10px;background:#202b45;color:#fff;display:flex;align-items:center;justify-content:center;gap:8px;font-size:13px;font-weight:600}.sideLabel{font-size:11px;color:#9aa1ad;margin:30px 10px 12px}.sideItem{padding:12px 11px;border-radius:9px;color:#626b79;font-size:13px;margin:2px 0;display:flex;align-items:center;gap:10px}.sideItem.active{background:#f0f3f8;color:#263550;font-weight:600}.sideBottom{margin-top:auto;border-top:1px solid #eef0f3;padding:18px 8px 4px;display:flex;gap:10px;color:#687181;font-size:13px}.main{flex:1;min-width:0}.topbar{height:65px;background:#fff;border-bottom:1px solid #e9ebef;display:flex;align-items:center;justify-content:space-between;padding:0 30px;font-size:12px;color:#737c89}.onlineDot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#24b47e;margin-right:8px}.profile{border:1px solid #e7e9ed;background:#fff;border-radius:20px;padding:7px 13px;font-size:12px;color:#606a78}.content{min-height:calc(100vh - 65px);display:flex;flex-direction:column;align-items:center;padding:70px 24px 28px}.welcome{max-width:720px;text-align:center;margin:auto auto 38px}.spark{margin:0 auto 20px;width:52px;height:52px;border-radius:16px;background:#e9edf6;color:#354766;display:grid;place-items:center}.welcome h1{font-size:32px;letter-spacing:-1px;margin:0 0 13px;color:#202b40}.welcome>p{font-size:14px;color:#858d99;line-height:1.8;margin:0 auto;max-width:560px}.featureGrid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:38px;text-align:left}.featureGrid div{background:#fff;border:1px solid #eceef2;border-radius:12px;padding:17px 15px;min-width:0}.featureGrid b{display:block;font-size:12px;color:#39465c;margin-bottom:8px}.featureGrid span{font-size:11px;color:#9299a5}.composerWrap{width:min(760px,100%);margin-top:auto}.modelRow{display:flex;align-items:center;justify-content:space-between;margin:0 3px 10px}.modelSelect{border:1px solid #e5e8ed;background:#fff;border-radius:20px;padding:8px 12px;display:flex;align-items:center;gap:8px;color:#4b5668;font-size:12px}.safeLabel{font-size:11px;color:#89919d}.composer{background:#fff;border:1px solid #dfe3e9;border-radius:16px;box-shadow:0 8px 28px #1c2a3a0a;padding:14px 14px 10px}.composer textarea{width:100%;border:0;outline:0;resize:vertical;min-height:64px;font:14px/1.6 inherit;color:#273246}.composer textarea::placeholder{color:#a2a9b3}.composerActions{display:flex;justify-content:space-between;align-items:center}.iconButton{border:0;background:transparent;color:#8993a1;padding:7px}.sendButton{width:34px;height:34px;border:0;border-radius:10px;background:#25344f;color:#fff;display:grid;place-items:center}.disclaimer{text-align:center;color:#a0a6af;font-size:10px;margin-top:12px}.messages{width:min(760px,100%);margin:0 auto 30px}.message{padding:14px 17px;border-radius:12px;margin:12px 0;line-height:1.7;font-size:14px}.message.user{background:#eaf0f8;margin-left:15%}.message p{margin:6px 0 0;white-space:pre-wrap}.message b{font-size:11px;color:#6b7584}@media(max-width:720px){.sidebar{width:66px;padding:16px 8px}.brand{padding:0 5px 24px}.brand>div:last-child,.newChat span,.sideLabel,.sideBottom span,.sideItem span{display:none}.brandIcon{width:42px;height:42px}.sideItem{height:40px;padding:0;justify-content:center}.sideBottom{justify-content:center;padding-left:0;padding-right:0}.content{padding:45px 16px 20px}.welcome h1{font-size:25px}.featureGrid{grid-template-columns:1fr;gap:8px;margin-top:24px}.featureGrid div{padding:12px}.topbar{padding:0 16px}.safeLabel{font-size:9px}}
+/* ===== 第二阶段：认证、对话列表、状态提示 ===== */
+.bootScreen{min-height:100vh;display:flex;align-items:center;justify-content:center;gap:10px;color:#6b7584;font-size:13px}
+.spin{animation:spin .9s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.authScreen{min-height:100vh;display:grid;place-items:center;padding:24px;background:radial-gradient(1200px 600px at 50% -10%,#eef2f9,#f7f8fa)}
+.authCard{width:min(400px,100%);background:#fff;border:1px solid #e7e9ef;border-radius:18px;padding:26px 24px;box-shadow:0 18px 50px #1c2a3a12;display:flex;flex-direction:column;gap:14px}
+.authBrand{padding:0 0 6px}
+.authCard h1{font-size:19px;margin:2px 0 0;color:#202b40}
+.authHint{font-size:12.5px;color:#858d99;line-height:1.7;margin:0}
+.field{display:flex;flex-direction:column;gap:6px;font-size:12px;color:#6b7584}
+.field input{height:40px;border:1px solid #dfe3e9;border-radius:10px;padding:0 12px;font-size:13.5px;color:#273246;outline:0}
+.field input:focus{border-color:#25344f;box-shadow:0 0 0 3px #25344f14}
+.primaryButton{height:42px;border:0;border-radius:10px;background:#202b45;color:#fff;font-size:13.5px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:8px;cursor:pointer}
+.primaryButton:disabled{opacity:.65;cursor:default}
+.linkButton{border:0;background:transparent;color:#4b5668;font-size:12.5px;cursor:pointer;padding:2px}
+.authFoot{margin:0;font-size:11px;color:#a0a6af;text-align:center}
+.errorBar{border:1px solid #f3c9c9;background:#fdf1f1;color:#a83232;border-radius:10px;padding:9px 12px;font-size:12.5px;line-height:1.6}
+.contentError{width:min(760px,100%);margin:0 auto 12px}
+.convList{display:flex;flex-direction:column;gap:2px;max-height:36vh;overflow-y:auto;margin-bottom:6px}
+.convItem{display:flex;align-items:center;gap:6px;padding:9px 10px;border-radius:9px;color:#5a6473;font-size:12.5px;cursor:pointer}
+.convItem:hover{background:#f3f5f9}
+.convItem.active{background:#eef2f8;color:#263550;font-weight:600}
+.convTitle{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.convDelete{border:0;background:transparent;color:#aab1bc;display:grid;place-items:center;padding:3px;cursor:pointer;border-radius:6px}
+.convDelete:hover{background:#fbe9e9;color:#c14a4a}
+.convEmpty{font-size:12px;color:#a8aeb8;padding:8px 10px}
+.accountMail{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11.5px;color:#7a8492}
+.logoutButton{border:0;background:transparent;color:#8993a1;padding:4px;cursor:pointer;border-radius:6px}
+.logoutButton:hover{background:#f0f3f8;color:#263550}
+.messages{flex:1;overflow-y:auto;padding-bottom:6px}
+.loadingRow{display:flex;align-items:center;gap:8px;color:#8993a1;font-size:12px;padding:10px 2px}
+.convHint{color:#9aa1ad;font-size:12.5px;text-align:center;padding:24px 0}
+.noticeRow{margin:14px 0 4px;padding:9px 13px;border:1px dashed #d8dee8;border-radius:10px;background:#fbfcfe;color:#7c8794;font-size:11.5px;line-height:1.7}
+.composer textarea:disabled{opacity:.6}
+.sideItem{cursor:default}
+
+/* ===== 第二阶段：窄屏收紧 ===== */
+@media(max-width:720px){
+  .convList,.sideLabel:first-of-type{display:none}
+  .convItem{display:none}
+  .topbar{gap:8px;font-size:11px;padding:0 12px}
+  .topbar>div:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .profile{flex:0 0 auto;max-width:38%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:6px 10px}
+  .messages{padding:0 2px}
+  .message.user{margin-left:0}
+  .authCard{padding:22px 18px}
+}
