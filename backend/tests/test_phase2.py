@@ -1,6 +1,10 @@
+"""第二阶段回归测试（已适配第三阶段的 Cookie 会话鉴权）。"""
+
+from urllib.parse import quote
+
 from sqlalchemy import select, text
 
-from app.models import Conversation, Message, User
+from app.models import Message, User
 
 
 def test_db_health_reports_real_tables(client):
@@ -8,7 +12,7 @@ def test_db_health_reports_real_tables(client):
     assert res.status_code == 200
     body = res.json()
     assert body["ok"] is True
-    assert set(body["tables"]) == {"users", "conversations", "messages", "user_devices"}
+    assert {"users", "conversations", "messages", "user_devices", "user_sessions"} <= set(body["tables"])
 
 
 def test_migration_created_expected_schema(engine):
@@ -16,12 +20,13 @@ def test_migration_created_expected_schema(engine):
         tables = {r[0] for r in conn.execute(
             text("select tablename from pg_tables where schemaname='public'")
         )}
-        assert {"users", "conversations", "messages", "user_devices", "alembic_version"} <= tables
+        assert {"users", "conversations", "messages", "user_devices", "user_sessions",
+                "login_throttle", "security_events", "alembic_version"} <= tables
         version = conn.execute(text("select version_num from alembic_version")).scalar_one()
         assert version
 
 
-def test_password_is_hashed_not_plaintext(client, db_session, user_factory):
+def test_password_is_hashed_not_plaintext(db_session, user_factory):
     user = user_factory(password="yanai2026pass")
     row = db_session.execute(select(User).where(User.id == user["id"])).scalar_one()
     assert row.password_hash != "yanai2026pass"
@@ -38,97 +43,97 @@ def test_duplicate_email_rejected(client, user_factory):
 def test_login_and_wrong_password(client, user_factory):
     user = user_factory()
     ok = client.post("/api/v1/auth/login", json={"email": user["email"], "password": user["password"]})
-    assert ok.status_code == 200 and ok.json()["access_token"]
+    assert ok.status_code == 200
+    assert ok.json()["session_id"] and "yanai_access" in ok.cookies
     bad = client.post("/api/v1/auth/login", json={"email": user["email"], "password": "wrong-password"})
     assert bad.status_code == 401
-    # 不存在的邮箱不能暴露为 404
     ghost = client.post("/api/v1/auth/login", json={"email": "nobody@example.com", "password": "whatever1"})
     assert ghost.status_code == 401
 
 
-def test_login_records_device(client, db_session, user_factory):
-    from urllib.parse import quote
-
-    # 中文设备名必须 URL 编码（HTTP 头只能 latin-1）
-    user = user_factory(device=quote("Windows 桌面端"))
-    res = client.post("/api/v1/auth/login",
-                      json={"email": user["email"], "password": user["password"]},
-                      headers={"X-Device-Name": quote("iPhone 15 手机")})
+def test_login_records_device_name(db_session, user_factory, client_factory):
+    user = user_factory(device="Windows 桌面端")
+    phone = client_factory()
+    res = phone.post("/api/v1/auth/login",
+                     json={"email": user["email"], "password": user["password"]},
+                     headers={"X-Device-Name": quote("iPhone 15 手机"), "X-Device-Platform": "iOS"})
     assert res.status_code == 200
     rows = db_session.execute(text(
-        "select device_name from user_devices where user_id = :uid order by device_name"
+        "select device_name from user_sessions where user_id = :uid order by device_name"
     ), {"uid": user["id"]}).scalars().all()
     assert set(rows) == {"Windows 桌面端", "iPhone 15 手机"}
 
 
 def test_conversations_require_auth(client):
     assert client.get("/api/v1/conversations").status_code == 401
-    assert client.post("/api/v1/conversations", json={}).status_code == 401
+    assert client.post("/api/v1/conversations", json={}).status_code in (401, 403)
     assert client.get("/api/v1/conversations/1").status_code == 401
-    assert client.delete("/api/v1/conversations/1").status_code == 401
-    assert client.post("/api/v1/conversations/1/messages", json={"content": "hi"}).status_code == 401
+    assert client.delete("/api/v1/conversations/1").status_code in (401, 403)
+    assert client.post("/api/v1/conversations/1/messages", json={"content": "hi"}).status_code in (401, 403)
 
 
-def test_invalid_token_rejected(client):
-    res = client.get("/api/v1/conversations", headers={"Authorization": "Bearer not-a-real-token"})
+def test_bogus_token_cookie_rejected(client):
+    res = client.get("/api/v1/conversations", cookies={"yanai_access": "not-a-real-token"})
     assert res.status_code == 401
 
 
-def test_conversation_crud(client, user_factory):
+def test_conversation_crud(user_factory):
     user = user_factory()
-    created = client.post("/api/v1/conversations", json={"title": "第二个阶段"}, headers=user["headers"])
+    c = user["client"]
+    created = c.post("/api/v1/conversations", json={"title": "第二个阶段"}, headers=user["w"])
     assert created.status_code == 201
     cid = created.json()["id"]
 
-    listed = client.get("/api/v1/conversations", headers=user["headers"])
-    assert listed.status_code == 200 and [c["id"] for c in listed.json()] == [cid]
+    listed = c.get("/api/v1/conversations")
+    assert listed.status_code == 200 and [x["id"] for x in listed.json()] == [cid]
 
-    detail = client.get(f"/api/v1/conversations/{cid}", headers=user["headers"])
+    detail = c.get(f"/api/v1/conversations/{cid}")
     assert detail.status_code == 200 and detail.json()["messages"] == []
 
-    deleted = client.delete(f"/api/v1/conversations/{cid}", headers=user["headers"])
+    deleted = c.delete(f"/api/v1/conversations/{cid}", headers=user["w"])
     assert deleted.status_code == 204
-    assert client.get(f"/api/v1/conversations/{cid}", headers=user["headers"]).status_code == 404
+    assert c.get(f"/api/v1/conversations/{cid}").status_code == 404
 
 
-def test_message_write_and_read(client, db_session, user_factory):
+def test_message_write_and_read(db_session, user_factory):
     user = user_factory()
-    cid = client.post("/api/v1/conversations", json={}, headers=user["headers"]).json()["id"]
-    res = client.post(f"/api/v1/conversations/{cid}/messages", json={"content": "把数据库接通"}, headers=user["headers"])
+    c = user["client"]
+    cid = c.post("/api/v1/conversations", json={}, headers=user["w"]).json()["id"]
+    res = c.post(f"/api/v1/conversations/{cid}/messages", json={"content": "把数据库接通"}, headers=user["w"])
     assert res.status_code == 201
     body = res.json()
     assert body["message"]["role"] == "user"
     assert "未接入 AI 模型" in body["notice"]
 
-    detail = client.get(f"/api/v1/conversations/{cid}", headers=user["headers"]).json()
+    detail = c.get(f"/api/v1/conversations/{cid}").json()
     assert [m["content"] for m in detail["messages"]] == ["把数据库接通"]
-    assert detail["title"] == "把数据库接通"  # 首条消息自动成为标题
+    assert detail["title"] == "把数据库接通"
 
     stored = db_session.execute(select(Message).where(Message.conversation_id == cid)).scalars().all()
     assert len(stored) == 1
 
 
-def test_user_data_isolation(client, db_session, user_factory):
+def test_user_data_isolation(user_factory):
     a = user_factory()
     b = user_factory()
-    cid = client.post("/api/v1/conversations", json={"title": "A 的私密对话"}, headers=a["headers"]).json()["id"]
-    client.post(f"/api/v1/conversations/{cid}/messages", json={"content": "A 的内容"}, headers=a["headers"])
+    cid = a["client"].post("/api/v1/conversations", json={"title": "A 的私密对话"}, headers=a["w"]).json()["id"]
+    a["client"].post(f"/api/v1/conversations/{cid}/messages", json={"content": "A 的内容"}, headers=a["w"])
 
-    assert client.get("/api/v1/conversations", headers=b["headers"]).json() == []
-    assert client.get(f"/api/v1/conversations/{cid}", headers=b["headers"]).status_code == 404
-    assert client.delete(f"/api/v1/conversations/{cid}", headers=b["headers"]).status_code == 404
-    assert client.post(f"/api/v1/conversations/{cid}/messages", json={"content": "x"}, headers=b["headers"]).status_code == 404
-    # A 的数据没有被 B 的越权操作影响
-    assert client.get(f"/api/v1/conversations/{cid}", headers=a["headers"]).status_code == 200
+    assert b["client"].get("/api/v1/conversations").json() == []
+    assert b["client"].get(f"/api/v1/conversations/{cid}").status_code == 404
+    assert b["client"].delete(f"/api/v1/conversations/{cid}", headers=b["w"]).status_code == 404
+    assert b["client"].post(f"/api/v1/conversations/{cid}/messages", json={"content": "x"}, headers=b["w"]).status_code == 404
+    assert a["client"].get(f"/api/v1/conversations/{cid}").status_code == 200
 
 
-def test_delete_conversation_cascades_messages(client, db_session, user_factory):
+def test_delete_conversation_cascades_messages(db_session, user_factory):
     user = user_factory()
-    cid = client.post("/api/v1/conversations", json={}, headers=user["headers"]).json()["id"]
-    client.post(f"/api/v1/conversations/{cid}/messages", json={"content": "会一起被删"}, headers=user["headers"])
+    c = user["client"]
+    cid = c.post("/api/v1/conversations", json={}, headers=user["w"]).json()["id"]
+    c.post(f"/api/v1/conversations/{cid}/messages", json={"content": "会一起被删"}, headers=user["w"])
     assert db_session.execute(select(Message).where(Message.conversation_id == cid)).scalars().all()
 
-    assert client.delete(f"/api/v1/conversations/{cid}", headers=user["headers"]).status_code == 204
+    assert c.delete(f"/api/v1/conversations/{cid}", headers=user["w"]).status_code == 204
     db_session.expire_all()
     assert db_session.execute(select(Message).where(Message.conversation_id == cid)).scalars().all() == []
 
@@ -143,4 +148,4 @@ def test_cors_restricted_origin(client):
 
 def test_health_endpoints(client):
     assert client.get("/health").json()["ok"] is True
-    assert client.get("/api/v1").json()["stage"] == "phase2-postgres-foundation"
+    assert client.get("/api/v1").json()["stage"] == "phase3-auth-sessions"

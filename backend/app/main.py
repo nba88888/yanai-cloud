@@ -3,14 +3,15 @@ import logging
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.auth_cookies import CSRFMiddleware
 from app.config import settings
 from app.db import SessionLocal, ping
-from app.routers import auth, conversations, health
+from app.routers import auth, conversations, health, sessions as sessions_router
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("yanai")
 
-app = FastAPI(title=settings.app_name, version="0.2.0")
+app = FastAPI(title=settings.app_name, version="0.3.0")
 
 # CORS 只放行配置里明确列出的来源，不使用 *
 app.add_middleware(
@@ -18,17 +19,27 @@ app.add_middleware(
     allow_origins=settings.cors_origin_list,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type", "X-Device-Name"],
+    allow_headers=["Authorization", "Content-Type", "X-Device-Name", "X-Device-Platform", "X-CSRF-Token"],
 )
 
 app.include_router(health.router)
+app.add_middleware(CSRFMiddleware)  # 写操作双提交校验，必须加在各路由之前
 app.include_router(auth.router)
+app.include_router(sessions_router.router)
 app.include_router(conversations.router)
 
 
 @app.get("/api/v1")
 def api_root():
-    return {"name": "盐AI", "version": "0.2.0", "stage": "phase2-postgres-foundation"}
+    return {"name": "盐AI", "version": "0.3.0", "stage": "phase3-auth-sessions", "auth": "httpOnly-cookie"}
+
+
+@app.on_event("startup")
+def warn_production_config() -> None:
+    if settings.is_production:
+        logger.info("生产模式：SECRET_KEY 校验通过，Cookie 强制 Secure")
+    else:
+        logger.warning("开发模式：Cookie 未强制 Secure（部署生产请设置 ENVIRONMENT=production）")
 
 
 @app.on_event("startup")

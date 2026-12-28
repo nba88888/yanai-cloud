@@ -1,74 +1,140 @@
-from datetime import datetime, timezone
-from urllib.parse import unquote
-
-from fastapi import APIRouter, Header, HTTPException, status
+from fastapi import APIRouter, HTTPException, Request, Response, status
 from sqlalchemy import select
 
+from app.auth_cookies import (
+    CSRF_COOKIE,
+    REFRESH_COOKIE,
+    clear_auth_cookies,
+    set_auth_cookies,
+)
 from app.config import settings
-from app.deps import CurrentUser, DbSession
-from app.models import User, UserDevice
-from app.schemas import TokenOut, UserLogin, UserOut, UserRegister
-from app.security import create_access_token, hash_password, verify_password
+from app.deps import CurrentSession, CurrentUser, DbSession
+from app.models import User
+from app.schemas import AuthResult, ChangePasswordIn, LoginIn, RegisterIn, UserOut
+from app.security import (
+    create_access_token,
+    hash_password,
+    new_csrf_token,
+    password_problem,
+    verify_password,
+)
+from app.sessions import (
+    check_locked,
+    create_session,
+    find_by_refresh,
+    log_event,
+    record_failure,
+    record_success,
+    revoke,
+    revoke_others,
+    rotate_refresh,
+)
 
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
 
 
-@router.post("/register", response_model=TokenOut, status_code=status.HTTP_201_CREATED)
-def register(body: UserRegister, db: DbSession, x_device_name: str | None = Header(default=None)):
-    if len(body.password) < settings.password_min_length:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"密码至少 {settings.password_min_length} 位")
-    email = body.email.lower()
-    if db.execute(select(User).where(User.email == email)).scalar_one_or_none() is not None:
+def _issue(response: Response, db, user: User, raw_refresh: str, session_id: int) -> AuthResult:
+    csrf = new_csrf_token()
+    access = create_access_token(user.id, session_id)
+    set_auth_cookies(response, access, raw_refresh, csrf)
+    return AuthResult(
+        user=UserOut.model_validate(user),
+        csrf_token=csrf,
+        expires_in=settings.access_token_expire_minutes * 60,
+        session_id=session_id,
+    )
+
+
+@router.post("/register", response_model=AuthResult, status_code=status.HTTP_201_CREATED)
+def register(payload: RegisterIn, request: Request, response: Response, db: DbSession):
+    problem = password_problem(payload.password)
+    if problem:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, problem)
+    email = payload.email.lower().strip()
+    exists = db.scalar(select(User.id).where(User.email == email))
+    if exists:
         raise HTTPException(status.HTTP_409_CONFLICT, "该邮箱已注册")
     user = User(
         email=email,
-        password_hash=hash_password(body.password),
-        display_name=body.display_name or email.split("@")[0][:64],
+        password_hash=hash_password(payload.password),
+        display_name=(payload.display_name or email.split("@")[0])[:60],
     )
     db.add(user)
-    db.flush()
-    _touch_device(db, user.id, x_device_name)
     db.commit()
     db.refresh(user)
-    return TokenOut(
-        access_token=create_access_token(user.id),
-        expires_in=settings.access_token_expire_minutes * 60,
-        user=UserOut.model_validate(user),
-    )
+    session, raw_refresh = create_session(db, user.id, request)
+    log_event(db, "register", request, user.id, f"session={session.id}")
+    return _issue(response, db, user, raw_refresh, session.id)
 
 
-@router.post("/login", response_model=TokenOut)
-def login(body: UserLogin, db: DbSession, x_device_name: str | None = Header(default=None)):
-    email = body.email.lower()
-    user = db.execute(select(User).where(User.email == email)).scalar_one_or_none()
-    if user is None or not verify_password(body.password, user.password_hash):
-        # 不区分"用户不存在"和"密码错误"，避免账号枚举
+@router.post("/login", response_model=AuthResult)
+def login(payload: LoginIn, request: Request, response: Response, db: DbSession):
+    email = payload.email.lower().strip()
+    check_locked(db, email, request)
+    user = db.scalar(select(User).where(User.email == email))
+    if user is None or not verify_password(payload.password, user.password_hash):
+        record_failure(db, email, request)
+        log_event(db, "login_failed", request, user.id if user else None, "密码或账号错误")
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "邮箱或密码不正确")
-    _touch_device(db, user.id, x_device_name)
+    record_success(db, email, request)
+    session, raw_refresh = create_session(db, user.id, request)
+    log_event(db, "login_success", request, user.id, f"session={session.id}")
+    return _issue(response, db, user, raw_refresh, session.id)
+
+
+@router.post("/refresh", response_model=AuthResult)
+def refresh(request: Request, response: Response, db: DbSession):
+    raw = request.cookies.get(REFRESH_COOKIE)
+    if not raw:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "缺少刷新凭证，请重新登录")
+    session = find_by_refresh(db, raw)
+    if session is None:
+        clear_auth_cookies(response)
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "刷新凭证已失效，请重新登录")
+    new_raw = rotate_refresh(db, session)
+    user = db.get(User, session.user_id)
+    if user is None:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "用户不存在")
+    return _issue(response, db, user, new_raw, session.id)
+
+
+@router.post("/logout")
+def logout(request: Request, response: Response, db: DbSession, user: CurrentUser, session: CurrentSession):
+    revoke(db, session, "logout")
     db.commit()
-    return TokenOut(
-        access_token=create_access_token(user.id),
-        expires_in=settings.access_token_expire_minutes * 60,
-        user=UserOut.model_validate(user),
-    )
+    log_event(db, "logout", request, user.id, f"session={session.id}")
+    clear_auth_cookies(response)
+    return {"ok": True, "message": "已退出当前设备"}
 
 
 @router.get("/me", response_model=UserOut)
 def me(user: CurrentUser):
-    return UserOut.model_validate(user)
+    return user
 
 
-def _touch_device(db, user_id: int, device_name: str | None) -> None:
-    """记录/更新设备，供后续设备管理阶段使用；未提供设备名时跳过。"""
-    # HTTP 头只能是 latin-1，中文设备名需 URL 编码后传；这里统一解码
-    name = unquote((device_name or "").strip())[:120]
-    if not name:
-        return
-    device = db.execute(
-        select(UserDevice).where(UserDevice.user_id == user_id, UserDevice.device_name == name)
-    ).scalar_one_or_none()
-    now = datetime.now(timezone.utc)
-    if device is None:
-        db.add(UserDevice(user_id=user_id, device_name=name, last_active_at=now))
+@router.post("/change-password")
+def change_password(
+    payload: ChangePasswordIn, request: Request, response: Response, db: DbSession,
+    user: CurrentUser, session: CurrentSession,
+):
+    if not verify_password(payload.current_password, user.password_hash):
+        log_event(db, "change_password_failed", request, user.id, "当前密码错误")
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "当前密码不正确")
+    if payload.current_password == payload.new_password:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "新密码不能与当前密码相同")
+    problem = password_problem(payload.new_password)
+    if problem:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, problem)
+    user.password_hash = hash_password(payload.new_password)
+    db.commit()
+    revoked = revoke_others(db, user.id, session.id, "password_changed")
+    log_event(db, "password_changed", request, user.id, f"revoked_others={revoked}")
+    # 当前设备重新签发令牌，避免旧 refresh 继续有效
+    raw = request.cookies.get(REFRESH_COOKIE)
+    if raw:
+        new_raw = rotate_refresh(db, session)
     else:
-        device.last_active_at = now
+        new_raw = ""
+    csrf = request.cookies.get(CSRF_COOKIE) or new_csrf_token()
+    set_auth_cookies(response, create_access_token(user.id, session.id), new_raw, csrf)
+    return {"ok": True, "revoked_others": revoked, "message": "密码已修改，其他设备已退出"}

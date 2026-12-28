@@ -1,6 +1,7 @@
 import os
 import subprocess
 from pathlib import Path
+from urllib.parse import quote
 
 import pytest
 from fastapi.testclient import TestClient
@@ -11,10 +12,14 @@ TEST_DATABASE_URL = os.environ.get(
     "TEST_DATABASE_URL",
     "postgresql+psycopg://yanai:change_this_local_password@127.0.0.1:5432/yanai_test",
 )
-# 必须在导入 app.* 之前设置，让 settings 读到测试库
 os.environ["DATABASE_URL"] = TEST_DATABASE_URL
+os.environ.setdefault("SECRET_KEY", "test-secret-key-0123456789abcdef0123456789abcdef")
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
+
+ALL_TABLES = (
+    "users, conversations, messages, user_devices, user_sessions, login_throttle, security_events"
+)
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -39,7 +44,7 @@ def engine(apply_migrations):
 @pytest.fixture(autouse=True)
 def clean_tables(engine):
     with engine.begin() as conn:
-        conn.execute(text("TRUNCATE users, conversations, messages, user_devices RESTART IDENTITY CASCADE"))
+        conn.execute(text(f"TRUNCATE {ALL_TABLES} RESTART IDENTITY CASCADE"))
     yield
 
 
@@ -54,11 +59,13 @@ def db_session(engine):
 
 
 @pytest.fixture()
-def client(engine):
+def client_factory(engine):
+    """每个 TestClient 有独立 cookie 罐，用来模拟不同设备。"""
     from app.db import get_db
     from app.main import app
 
     Session = sessionmaker(bind=engine, autoflush=False, autocommit=False, expire_on_commit=False)
+    clients = []
 
     def override_get_db():
         session = Session()
@@ -68,30 +75,53 @@ def client(engine):
             session.close()
 
     app.dependency_overrides[get_db] = override_get_db
-    with TestClient(app) as c:
-        yield c
+
+    def make() -> TestClient:
+        c = TestClient(app)
+        c.__enter__()
+        clients.append(c)
+        return c
+
+    yield make
+    for c in clients:
+        c.__exit__(None, None, None)
     app.dependency_overrides.clear()
 
 
 @pytest.fixture()
-def user_factory(client):
+def client(client_factory):
+    return client_factory()
+
+
+@pytest.fixture()
+def user_factory(client_factory):
     counter = {"n": 0}
 
-    def make(password: str = "yanai2026pass", device: str | None = None):
+    def make(password: str = "yanai2026pass", device: str | None = None, platform: str | None = None):
         counter["n"] += 1
         email = f"user{counter['n']}@example.com"
-        headers = {"X-Device-Name": device} if device else {}
-        res = client.post("/api/v1/auth/register",
-                          json={"email": email, "password": password, "display_name": f"用户{counter['n']}"},
-                          headers=headers)
+        c = client_factory()
+        headers = {}
+        if device:
+            # 中文设备名必须 URL 编码（HTTP 头只能 latin-1）
+            headers["X-Device-Name"] = quote(device)
+        if platform:
+            headers["X-Device-Platform"] = platform
+        res = c.post(
+            "/api/v1/auth/register",
+            json={"email": email, "password": password, "display_name": f"用户{counter['n']}"},
+            headers=headers,
+        )
         assert res.status_code == 201, res.text
         data = res.json()
         return {
             "email": email,
             "password": password,
-            "token": data["access_token"],
-            "headers": {"Authorization": f"Bearer {data['access_token']}"},
             "id": data["user"]["id"],
+            "session_id": data["session_id"],
+            "csrf": data["csrf_token"],
+            "client": c,
+            "w": {"X-CSRF-Token": data["csrf_token"]},
         }
 
     return make

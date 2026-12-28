@@ -1,30 +1,48 @@
 from typing import Annotated
 
-from fastapi import Depends, HTTPException, status
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
+from app.auth_cookies import ACCESS_COOKIE
 from app.db import get_db
-from app.models import User
+from app.models import User, UserSession
 from app.security import decode_access_token
+from app.sessions import get_valid_session, touch
 
-bearer = HTTPBearer(auto_error=False)
 DbSession = Annotated[Session, Depends(get_db)]
 
 
-def get_current_user(
-    db: DbSession,
-    creds: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)] = None,
-) -> User:
-    if creds is None or not creds.credentials:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "缺少访问令牌", {"WWW-Authenticate": "Bearer"})
-    subject = decode_access_token(creds.credentials)
-    if subject is None:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "令牌无效或已过期", {"WWW-Authenticate": "Bearer"})
-    user = db.get(User, int(subject)) if subject.isdigit() else None
+def _unauthorized(detail: str) -> HTTPException:
+    return HTTPException(status.HTTP_401_UNAUTHORIZED, detail)
+
+
+def get_current_session(db: DbSession, request: Request) -> tuple[User, UserSession]:
+    token = request.cookies.get(ACCESS_COOKIE)
+    if not token:
+        raise _unauthorized("未登录或登录已过期")
+    payload = decode_access_token(token)
+    if payload is None:
+        raise _unauthorized("登录已过期，请刷新或重新登录")
+    user_id, session_id = payload.get("sub"), payload.get("sid")
+    if not user_id or not session_id or not str(user_id).isdigit():
+        raise _unauthorized("令牌无效")
+    session = get_valid_session(db, int(session_id), int(user_id))
+    if session is None:
+        raise _unauthorized("该设备的登录已被撤销，请重新登录")
+    user = db.get(User, int(user_id))
     if user is None:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "用户不存在")
-    return user
+        raise _unauthorized("用户不存在")
+    touch(db, session)
+    return user, session
+
+
+def get_current_user(pair: Annotated[tuple[User, UserSession], Depends(get_current_session)]) -> User:
+    return pair[0]
+
+
+def require_current_session(pair: Annotated[tuple[User, UserSession], Depends(get_current_session)]) -> UserSession:
+    return pair[1]
 
 
 CurrentUser = Annotated[User, Depends(get_current_user)]
+CurrentSession = Annotated[UserSession, Depends(require_current_session)]

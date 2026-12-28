@@ -8,3 +8,7 @@ __pycache__/
 .DS_Store
 dist/
 *.log
+
+# Next 构建缓存
+frontend/tsconfig.tsbuildinfo
+*.tsbuildinfo

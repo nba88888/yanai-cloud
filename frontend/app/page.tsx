@@ -2,15 +2,25 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  BrainCircuit, ChevronDown, FolderOpen, History, Loader2, LogOut, Paperclip, Plus,
-  Send, Settings2, Sparkles, Trash2, Bot,
+  BrainCircuit, ChevronDown, FolderOpen, History, Loader2, LogOut, Monitor, Paperclip, Plus,
+  Send, Settings2, ShieldCheck, Smartphone, Sparkles, Trash2, Bot, KeyRound, X,
 } from "lucide-react";
 import {
-  ApiError, api, getToken, setToken,
-  type Conversation, type Message, type User,
+  ApiError, api,
+  type Conversation, type Message, type Session, type User,
 } from "@/lib/api";
 
 type AuthMode = "login" | "register";
+type SettingsTab = "devices" | "password";
+
+function fmtTime(iso: string): string {
+  try {
+    const d = new Date(iso);
+    return d.toLocaleString("zh-CN", { hour12: false });
+  } catch {
+    return iso;
+  }
+}
 
 export default function Home() {
   const [user, setUser] = useState<User | null>(null);
@@ -29,20 +39,37 @@ export default function Home() {
   const [sending, setSending] = useState(false);
   const [prompt, setPrompt] = useState("");
 
+  // 设置中心：设备管理 / 修改密码
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [tab, setTab] = useState<SettingsTab>("devices");
+  const [sessions, setSessions] = useState<Session[]>([]);
+  const [sessionsBusy, setSessionsBusy] = useState(false);
+  const [sessionsMsg, setSessionsMsg] = useState<string | null>(null);
+  const [pwdCurrent, setPwdCurrent] = useState("");
+  const [pwdNew, setPwdNew] = useState("");
+  const [pwdBusy, setPwdBusy] = useState(false);
+  const [pwdMsg, setPwdMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
   const messagesRef = useRef<HTMLDivElement | null>(null);
+
+  const resetSessionState = useCallback((message?: string) => {
+    setUser(null);
+    setConversations([]);
+    setMessages([]);
+    setCurrentId(null);
+    setNotice(null);
+    setSessions([]);
+    setSettingsOpen(false);
+    if (message) setError(message);
+  }, []);
 
   const handleAuthError = useCallback((err: unknown) => {
     if (err instanceof ApiError && err.status === 401) {
-      setToken(null);
-      setUser(null);
-      setConversations([]);
-      setMessages([]);
-      setCurrentId(null);
-      setError("登录状态已失效，请重新登录。");
+      resetSessionState("登录状态已失效，请重新登录。");
       return true;
     }
     return false;
-  }, []);
+  }, [resetSessionState]);
 
   const reportError = useCallback((err: unknown, fallback: string) => {
     if (handleAuthError(err)) return;
@@ -60,23 +87,22 @@ export default function Home() {
     }
   }, [reportError]);
 
+  // 刷新页面后靠 HttpOnly cookie 恢复登录态，不再读 localStorage
   useEffect(() => {
     (async () => {
-      if (!getToken()) {
-        setBooting(false);
-        return;
-      }
       try {
         const me = await api.me();
         setUser(me);
         await loadConversations();
       } catch (err) {
-        handleAuthError(err);
+        if (!(err instanceof ApiError && (err.status === 401 || err.status === 0))) {
+          setError(err instanceof Error ? err.message : "初始化失败");
+        }
       } finally {
         setBooting(false);
       }
     })();
-  }, [handleAuthError, loadConversations]);
+  }, [loadConversations]);
 
   useEffect(() => {
     messagesRef.current?.scrollTo({ top: messagesRef.current.scrollHeight });
@@ -90,7 +116,6 @@ export default function Home() {
       const out = authMode === "login"
         ? await api.login(email.trim(), password)
         : await api.register(email.trim(), password);
-      setToken(out.access_token);
       setUser(out.user);
       setPassword("");
       await loadConversations();
@@ -101,14 +126,13 @@ export default function Home() {
     }
   }
 
-  function logout() {
-    setToken(null);
-    setUser(null);
-    setConversations([]);
-    setMessages([]);
-    setCurrentId(null);
-    setNotice(null);
-    setError(null);
+  async function logout() {
+    try {
+      await api.logout();
+    } catch {
+      /* 即使请求失败也要清掉本地界面状态 */
+    }
+    resetSessionState();
   }
 
   async function openConversation(id: number) {
@@ -181,6 +205,79 @@ export default function Home() {
     }
   }
 
+  const loadSessions = useCallback(async () => {
+    setSessionsBusy(true);
+    setSessionsMsg(null);
+    try {
+      setSessions(await api.listSessions());
+    } catch (err) {
+      if (!handleAuthError(err)) setSessionsMsg(err instanceof Error ? err.message : "加载设备失败");
+    } finally {
+      setSessionsBusy(false);
+    }
+  }, [handleAuthError]);
+
+  function openSettings(initial: SettingsTab = "devices") {
+    setTab(initial);
+    setSettingsOpen(true);
+    setSessionsMsg(null);
+    setPwdMsg(null);
+    if (initial === "devices") loadSessions();
+  }
+
+  async function revokeSession(target: Session) {
+    setSessionsMsg(null);
+    try {
+      const res = await api.revokeSession(target.id);
+      if (target.current) {
+        resetSessionState("当前设备已退出，请重新登录。");
+        return;
+      }
+      setSessionsMsg(res.message);
+      await loadSessions();
+    } catch (err) {
+      if (!handleAuthError(err)) setSessionsMsg(err instanceof Error ? err.message : "退出设备失败");
+    }
+  }
+
+  async function revokeOthers() {
+    setSessionsMsg(null);
+    try {
+      const res = await api.revokeOthers();
+      setSessionsMsg(res.message);
+      await loadSessions();
+    } catch (err) {
+      if (!handleAuthError(err)) setSessionsMsg(err instanceof Error ? err.message : "操作失败");
+    }
+  }
+
+  async function revokeAll() {
+    setSessionsMsg(null);
+    try {
+      await api.revokeAll();
+      resetSessionState("全部设备已退出，请重新登录。");
+    } catch (err) {
+      if (!handleAuthError(err)) setSessionsMsg(err instanceof Error ? err.message : "操作失败");
+    }
+  }
+
+  async function submitPassword(e: React.FormEvent) {
+    e.preventDefault();
+    setPwdMsg(null);
+    setPwdBusy(true);
+    try {
+      const res = await api.changePassword(pwdCurrent, pwdNew);
+      setPwdCurrent("");
+      setPwdNew("");
+      setPwdMsg({ ok: true, text: `${res.message}（已撤销 ${res.revoked_others} 个其他会话）` });
+      await loadSessions();
+    } catch (err) {
+      setPwdMsg({ ok: false, text: err instanceof Error ? err.message : "修改密码失败" });
+    } finally {
+      setPwdBusy(false);
+    }
+  }
+
   if (booting) {
     return (
       <main className="bootScreen">
@@ -212,7 +309,8 @@ export default function Home() {
             <span>密码</span>
             <input type="password" required minLength={8} value={password}
                    onChange={(e) => setPassword(e.target.value)}
-                   placeholder="至少 8 位" autoComplete={authMode === "login" ? "current-password" : "new-password"} />
+                   placeholder="至少 8 位，需含字母和数字"
+                   autoComplete={authMode === "login" ? "current-password" : "new-password"} />
           </label>
           <button className="primaryButton" type="submit" disabled={authBusy}>
             {authBusy ? <Loader2 className="spin" size={16} /> : null}
@@ -222,7 +320,9 @@ export default function Home() {
                   onClick={() => { setAuthMode(authMode === "login" ? "register" : "login"); setError(null); }}>
             {authMode === "login" ? "还没有账号？注册" : "已有账号？登录"}
           </button>
-          <p className="authFoot">密码经 bcrypt 哈希存储，明文不会写入数据库。</p>
+          <p className="authFoot">
+            密码经 bcrypt 哈希存储；登录态保存在 HttpOnly Cookie，网页脚本读不到。
+          </p>
         </form>
       </main>
     );
@@ -255,7 +355,9 @@ export default function Home() {
         <div className="sideItem"><History size={16} /><span>长期记忆</span></div>
         <div className="sideItem"><Bot size={16} /><span>智能体</span></div>
         <div className="sideBottom">
-          <Settings2 size={17} />
+          <button className="settingsButton" onClick={() => openSettings("devices")} aria-label="账号与设备管理">
+            <Settings2 size={17} />
+          </button>
           <span className="accountMail">{user.email}</span>
           <button className="logoutButton" onClick={logout} aria-label="退出登录"><LogOut size={15} /></button>
         </div>
@@ -263,8 +365,8 @@ export default function Home() {
 
       <section className="main">
         <header className="topbar">
-          <div><span className="onlineDot" /> 云端工作台 · PostgreSQL 已接入</div>
-          <button className="profile">{user.display_name}</button>
+          <div><span className="onlineDot" /> 云端工作台 · PostgreSQL 已接入 · 会话 Server 端可撤销</div>
+          <button className="profile" onClick={() => openSettings("devices")}>{user.display_name}</button>
         </header>
 
         <div className="content">
@@ -278,7 +380,7 @@ export default function Home() {
               <div className="featureGrid">
                 <div><b>多模型协作</b><span>模型接入将在下一阶段开放</span></div>
                 <div><b>云端保存</b><span>对话与消息存于 PostgreSQL</span></div>
-                <div><b>数据隔离</b><span>每个账号只能读自己的数据</span></div>
+                <div><b>会话安全</b><span>设备可远程退出，最多 5 台同时在线</span></div>
               </div>
             </div>
           ) : (
@@ -331,6 +433,82 @@ export default function Home() {
           </div>
         </div>
       </section>
+
+      {settingsOpen && (
+        <div className="modalMask" onClick={() => setSettingsOpen(false)}>
+          <div className="modalCard" onClick={(e) => e.stopPropagation()}>
+            <div className="modalHead">
+              <b>账号与安全</b>
+              <button className="iconButton" onClick={() => setSettingsOpen(false)} aria-label="关闭"><X size={16} /></button>
+            </div>
+            <div className="modalTabs">
+              <button className={tab === "devices" ? "tab active" : "tab"} onClick={() => { setTab("devices"); loadSessions(); }}>
+                <Monitor size={14} /> 登录设备
+              </button>
+              <button className={tab === "password" ? "tab active" : "tab"} onClick={() => setTab("password")}>
+                <KeyRound size={14} /> 修改密码
+              </button>
+            </div>
+
+            {tab === "devices" && (
+              <div className="modalBody">
+                <p className="modalHint">
+                  同时最多 5 台设备在线。退出后该设备需要重新登录，已被撤销的令牌会立刻失效。
+                </p>
+                {sessionsMsg && <div className="inlineMsg">{sessionsMsg}</div>}
+                {sessionsBusy ? (
+                  <div className="loadingRow"><Loader2 className="spin" size={16} /> 读取设备列表…</div>
+                ) : (
+                  <ul className="deviceList">
+                    {sessions.map((s) => (
+                      <li key={s.id} className="deviceItem">
+                        <div className="deviceIcon">
+                          {s.platform && /iOS|Android/i.test(s.platform) ? <Smartphone size={16} /> : <Monitor size={16} />}
+                        </div>
+                        <div className="deviceMeta">
+                          <b>{s.device_name}{s.current ? "（当前设备）" : ""}</b>
+                          <small>
+                            {s.platform || "未知平台"} · 登录于 {fmtTime(s.created_at)} · 最后活动 {fmtTime(s.last_active_at)}
+                          </small>
+                        </div>
+                        <button className="ghostDanger" onClick={() => revokeSession(s)}>
+                          {s.current ? "退出" : "远程退出"}
+                        </button>
+                      </li>
+                    ))}
+                    {sessions.length === 0 && <li className="convEmpty">暂无登录设备</li>}
+                  </ul>
+                )}
+                <div className="modalActions">
+                  <button className="secondaryButton" onClick={revokeOthers}><ShieldCheck size={14} /> 退出其他设备</button>
+                  <button className="secondaryButton danger" onClick={revokeAll}><LogOut size={14} /> 全部设备退出</button>
+                </div>
+              </div>
+            )}
+
+            {tab === "password" && (
+              <form className="modalBody" onSubmit={submitPassword}>
+                <p className="modalHint">修改成功后会自动退出其他所有设备，只保留当前这台。</p>
+                {pwdMsg && <div className={pwdMsg.ok ? "inlineMsg ok" : "inlineMsg"}>{pwdMsg.text}</div>}
+                <label className="field">
+                  <span>当前密码</span>
+                  <input type="password" required value={pwdCurrent} onChange={(e) => setPwdCurrent(e.target.value)}
+                         autoComplete="current-password" />
+                </label>
+                <label className="field">
+                  <span>新密码</span>
+                  <input type="password" required minLength={8} value={pwdNew} onChange={(e) => setPwdNew(e.target.value)}
+                         placeholder="至少 8 位，需含字母和数字" autoComplete="new-password" />
+                </label>
+                <button className="primaryButton" type="submit" disabled={pwdBusy}>
+                  {pwdBusy ? <Loader2 className="spin" size={16} /> : null}
+                  {pwdBusy ? "提交中…" : "修改密码并退出其他设备"}
+                </button>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
     </main>
   );
 }

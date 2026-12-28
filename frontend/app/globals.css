@@ -46,3 +46,35 @@
   .message.user{margin-left:0}
   .authCard{padding:22px 18px}
 }
+
+/* ===== 第三阶段：账号安全与设备管理 ===== */
+.settingsButton{border:0;background:transparent;color:#8993a1;padding:4px;border-radius:6px;cursor:pointer;display:grid;place-items:center}
+.settingsButton:hover{background:#f0f3f8;color:#263550}
+.modalMask{position:fixed;inset:0;background:#10182866;backdrop-filter:blur(2px);display:grid;place-items:center;padding:20px;z-index:50}
+.modalCard{width:min(520px,100%);max-height:84vh;overflow:auto;background:#fff;border-radius:16px;box-shadow:0 24px 70px #10182833;display:flex;flex-direction:column}
+.modalHead{display:flex;align-items:center;justify-content:space-between;padding:18px 20px 12px;font-size:15px;color:#202b40}
+.modalTabs{display:flex;gap:8px;padding:0 20px 12px;border-bottom:1px solid #eef0f3}
+.tab{border:1px solid #e5e8ed;background:#fff;border-radius:20px;padding:7px 12px;font-size:12px;color:#5f6a79;display:flex;align-items:center;gap:6px;cursor:pointer}
+.tab.active{background:#202b45;border-color:#202b45;color:#fff}
+.modalBody{padding:16px 20px 20px;display:flex;flex-direction:column;gap:12px}
+.modalHint{font-size:11.5px;color:#8b929d;line-height:1.7;margin:0}
+.inlineMsg{background:#fdecec;border:1px solid #f6d3d3;color:#a73737;border-radius:9px;padding:8px 11px;font-size:12px}
+.inlineMsg.ok{background:#eaf7f0;border-color:#cfeadd;color:#1f7a52}
+.deviceList{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:9px}
+.deviceItem{display:flex;align-items:center;gap:11px;border:1px solid #eceef2;border-radius:11px;padding:11px 12px}
+.deviceIcon{width:34px;height:34px;border-radius:9px;background:#f0f3f8;color:#354766;display:grid;place-items:center;flex:0 0 auto}
+.deviceMeta{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.deviceMeta b{font-size:13px;color:#26313f;font-weight:600}
+.deviceMeta small{font-size:10.5px;color:#8f96a1;line-height:1.5}
+.ghostDanger{border:1px solid #f0d6d6;background:#fff;color:#b04141;border-radius:8px;padding:6px 10px;font-size:11.5px;cursor:pointer;flex:0 0 auto}
+.ghostDanger:hover{background:#fdf2f2}
+.modalActions{display:flex;gap:9px;flex-wrap:wrap;margin-top:4px}
+.secondaryButton{flex:1;min-width:150px;height:38px;border:1px solid #e1e5ec;background:#fff;border-radius:10px;font-size:12.5px;color:#3c4a60;display:flex;align-items:center;justify-content:center;gap:7px;cursor:pointer}
+.secondaryButton:hover{background:#f7f9fc}
+.secondaryButton.danger{border-color:#f0d6d6;color:#b04141}
+.secondaryButton.danger:hover{background:#fdf2f2}
+@media(max-width:720px){
+  .modalCard{max-height:88vh}
+  .deviceMeta small{font-size:10px}
+  .secondaryButton{min-width:100%}
+}

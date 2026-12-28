@@ -4,7 +4,7 @@ from sqlalchemy import func, select
 from app.config import settings
 from app.db import ping
 from app.deps import DbSession
-from app.models import Conversation, Message, User, UserDevice
+from app.models import Conversation, LoginThrottle, Message, SecurityEvent, User, UserDevice, UserSession
 from app.schemas import DbHealth
 
 router = APIRouter(tags=["health"])
@@ -25,5 +25,8 @@ def db_health(db: DbSession):
         "conversations": db.execute(select(func.count()).select_from(Conversation)).scalar_one(),
         "messages": db.execute(select(func.count()).select_from(Message)).scalar_one(),
         "user_devices": db.execute(select(func.count()).select_from(UserDevice)).scalar_one(),
+        "user_sessions": db.execute(select(func.count()).select_from(UserSession)).scalar_one(),
+        "login_throttle": db.execute(select(func.count()).select_from(LoginThrottle)).scalar_one(),
+        "security_events": db.execute(select(func.count()).select_from(SecurityEvent)).scalar_one(),
     }
     return DbHealth(ok=True, database="postgresql", tables=tables)
