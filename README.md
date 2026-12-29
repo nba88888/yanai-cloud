@@ -81,6 +81,7 @@ npm run dev        # 开发：http://localhost:3000
 | `user_devices` | id PK、user_id FK→users(CASCADE)、device_name、platform、created_at、last_active_at | 第二阶段遗留的设备记录表，第三阶段起设备/会话以 `user_sessions` 为准 |
 | `user_sessions` | id PK、user_id FK→users(CASCADE)、token_hash(64)、device_name、platform、user_agent、ip_address、created_at、last_active_at、expires_at、revoked_at、revoked_reason | 登录会话表；只存 refresh token 的 SHA-256，撤销即写入 revoked_at |
 | `login_throttle` | key PK(email+IP)、failures、locked_until、updated_at | 登录失败计数与锁定 |
+| `model_usage` | id PK、user_id FK→users(CASCADE)、conversation_id FK→conversations(SET NULL)、model_slug、provider、prompt_tokens、completion_tokens、usage_source、latency_ms、status、error、fallback_from、created_at | 真实模型调用记录；厂商未返回 usage 时如实记 null |
 | `security_events` | id PK、user_id FK→users(SET NULL)、event、detail、ip_address、user_agent、created_at | 安全日志 |
 | `alembic_version` | version_num | 迁移版本 |
 
@@ -103,6 +104,9 @@ npm run dev        # 开发：http://localhost:3000
 | POST | `/api/v1/sessions/revoke-others` | 是 | 退出其他全部设备 |
 | POST | `/api/v1/sessions/revoke-all` | 是 | 全部设备退出（含当前） |
 | GET | `/api/v1/sessions/events` | 是 | 本人最近安全事件 |
+| GET | `/api/v1/models` | 是 | 模型清单 + 每个厂商 Key 是否配置（未配置=未连接） |
+| GET | `/api/v1/usage/summary` | 是 | 本账号按模型汇总的 token 用量与最近调用 |
+| POST | `/api/v1/chat/stream` | 是 | 真实流式对话（SSE）；未配置 Key 的模型直接 409 |
 | GET | `/api/v1/conversations` | 是 | 我的对话列表 |
 | POST | `/api/v1/conversations` | 是 | 新建对话 |
 | GET | `/api/v1/conversations/{id}` | 是 | 对话详情 + 消息 |
@@ -125,7 +129,7 @@ npm run dev        # 开发：http://localhost:3000
 cd backend
 source .venv/bin/activate
 python -m compileall -q app tests migrations   # 编译检查
-python -m pytest -q                            # 39 项（14 项第二阶段回归 + 25 项第三阶段安全测试）
+python -m pytest -q                            # 47 项（14 二阶段 + 25 三阶段 + 8 四阶段模型层）
 ```
 
 测试使用独立库 `yanai_test`（见 `tests/conftest.py`，可用 `TEST_DATABASE_URL` 覆盖），每次会话开始会
@@ -145,10 +149,28 @@ python -m pytest -q                            # 39 项（14 项第二阶段回�
 - 改密后自动撤销其他会话；所有登录/失败/撤销/改密写入 `security_events`。
 - 未认证时数据接口一律 401；用户数据按 `user_id` 过滤，不能靠前端隐藏。
 
+## 模型接入（第四阶段）
+
+统一适配层在 `backend/app/llm/`：
+
+- `registry.py`：真实厂商与真实模型清单（OpenAI / Anthropic / Gemini / DeepSeek / Kimi / OpenRouter / Groq），
+  一个模型就是一个 slug，不把一个模型包装成多个。
+- `client.py`：两种协议适配（`openai_compat` 与 `anthropic`），流式逐块下发；Key 只从服务端环境变量读。
+- `service.py`：自动路由（只挑已配置 Key 的模型）、失败重试 1 次、跨厂商备用模型、用量记账。
+- 未配置 Key：`/api/v1/models` 标记 `configured=false`，`/chat/stream` 直接 **409**，绝不发请求。
+
+配置方式（只放服务端 `.env`）：`OPENAI_API_KEY` / `ANTHROPIC_API_KEY` / `GEMINI_API_KEY` /
+`DEEPSEEK_API_KEY` / `MOONSHOT_API_KEY` / `OPENROUTER_API_KEY` / `GROQ_API_KEY`。
+可用 `*_BASE_URL` 指向代理网关。
+
+费用：平台**不内置价格表**，只记录真实 token 数，避免给出未经核实的金额。
+
 ## 当前边界（未实现，勿当成已完成）
 
-- AI 模型尚未接入：发消息只做云端保存，不产生回复（接口会返回明确提示）。
+- 模型适配层已实现并用本地真实 SSE 服务验证；**厂商真实调用尚未验证**，因为还没有任何厂商 API Key。
+  当前运行环境 `configured_count=0`，界面全部显示"未连接"，此时发消息只保存到云端。
 - 邮箱验证码、找回密码尚未实现（无 SMTP 凭据）。
+- 模型自动路由目前是静态优先级表，不是基于效果的动态评测。
 - 设备管理已完成（列表/远程退出/退出其他/全部退出/5 台上限），`user_devices` 是第二阶段遗留表，未删除但不再作为设备来源。
 - 长期记忆、文件解析、联网搜索、多 AI 协作、PWA 尚未实现。
 - 前端仍是单页工作台，无对话搜索、无消息编辑。

@@ -3,15 +3,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   BrainCircuit, ChevronDown, FolderOpen, History, Loader2, LogOut, Monitor, Paperclip, Plus,
-  Send, Settings2, ShieldCheck, Smartphone, Sparkles, Trash2, Bot, KeyRound, X,
+  Send, Settings2, ShieldCheck, Smartphone, Sparkles, Trash2, Bot, KeyRound, X, Cpu, Activity,
 } from "lucide-react";
 import {
-  ApiError, api,
-  type Conversation, type Message, type Session, type User,
+  ApiError, api, streamChat,
+  type Conversation, type Message, type ModelCatalog, type Session, type UsageSummary, type User,
 } from "@/lib/api";
 
 type AuthMode = "login" | "register";
-type SettingsTab = "devices" | "password";
+type SettingsTab = "devices" | "password" | "models";
 
 function fmtTime(iso: string): string {
   try {
@@ -38,6 +38,14 @@ export default function Home() {
   const [loadingConv, setLoadingConv] = useState(false);
   const [sending, setSending] = useState(false);
   const [prompt, setPrompt] = useState("");
+
+  // 第四阶段：模型选择与流式输出
+  const [catalog, setCatalog] = useState<ModelCatalog | null>(null);
+  const [modelSlug, setModelSlug] = useState("auto");
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [streamText, setStreamText] = useState<string | null>(null);
+  const [streamModel, setStreamModel] = useState<string | null>(null);
+  const [usage, setUsage] = useState<UsageSummary | null>(null);
 
   // 设置中心：设备管理 / 修改密码
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -76,6 +84,24 @@ export default function Home() {
     setError(err instanceof Error ? err.message : fallback);
   }, [handleAuthError]);
 
+  const loadCatalog = useCallback(async () => {
+    try {
+      setCatalog(await api.listModels());
+    } catch (err) {
+      if (!(err instanceof ApiError && err.status === 401)) {
+        setError(err instanceof Error ? err.message : "加载模型列表失败");
+      }
+    }
+  }, []);
+
+  const loadUsage = useCallback(async () => {
+    try {
+      setUsage(await api.usageSummary());
+    } catch {
+      /* 用量是辅助信息，失败不打断主流程 */
+    }
+  }, []);
+
   const loadConversations = useCallback(async () => {
     try {
       const list = await api.listConversations();
@@ -93,7 +119,7 @@ export default function Home() {
       try {
         const me = await api.me();
         setUser(me);
-        await loadConversations();
+        await Promise.all([loadConversations(), loadCatalog()]);
       } catch (err) {
         if (!(err instanceof ApiError && (err.status === 401 || err.status === 0))) {
           setError(err instanceof Error ? err.message : "初始化失败");
@@ -102,7 +128,7 @@ export default function Home() {
         setBooting(false);
       }
     })();
-  }, [loadConversations]);
+  }, [loadCatalog, loadConversations]);
 
   useEffect(() => {
     messagesRef.current?.scrollTo({ top: messagesRef.current.scrollHeight });
@@ -118,7 +144,7 @@ export default function Home() {
         : await api.register(email.trim(), password);
       setUser(out.user);
       setPassword("");
-      await loadConversations();
+      await Promise.all([loadConversations(), loadCatalog()]);
     } catch (err) {
       reportError(err, authMode === "login" ? "登录失败" : "注册失败");
     } finally {
@@ -184,6 +210,8 @@ export default function Home() {
     if (!value || sending) return;
     setError(null);
     setSending(true);
+    setStreamText(null);
+    setNotice(null);
     try {
       let id = currentId;
       if (id === null) {
@@ -193,13 +221,58 @@ export default function Home() {
         setCurrentId(conv.id);
         setMessages([]);
       }
-      const out = await api.sendMessage(id, value);
       setPrompt("");
-      setMessages((prev) => [...prev, out.message]);
-      setNotice(out.notice);
-      await loadConversations();
+
+      // 没有任何已配置 Key 的厂商时，如实退回"只存云端"，不假装有回复
+      if (!catalog || catalog.configured_count === 0) {
+        const out = await api.sendMessage(id, value);
+        setMessages((prev) => [...prev, out.message]);
+        setNotice(out.notice);
+        await loadConversations();
+        return;
+      }
+
+      setMessages((prev) => [...prev, {
+        id: -Date.now(), conversation_id: id!, role: "user", content: value,
+        model_slug: null, created_at: new Date().toISOString(),
+      } as Message]);
+      let acc = "";
+      let failure: string | null = null;
+      setStreamText("");
+      await streamChat(id, value, modelSlug, {
+        onMeta: (meta) => {
+          setStreamModel(meta.label);
+          if (meta.notice) setNotice(meta.notice);
+        },
+        onDelta: (text) => {
+          acc += text;
+          setStreamText(acc);
+        },
+        onUsage: (u) => {
+          if (u.prompt_tokens !== null || u.completion_tokens !== null) {
+            setNotice(`本次用量：输入 ${u.prompt_tokens ?? "—"} / 输出 ${u.completion_tokens ?? "—"} tokens，耗时 ${u.latency_ms} ms`);
+          }
+        },
+        onWarning: (message) => setNotice(message),
+        onError: (message) => {
+          failure = message;
+          setError(message);
+        },
+        onDone: () => undefined,
+      });
+      if (acc) {
+        setMessages((prev) => [...prev, {
+          id: -Date.now(), conversation_id: id!, role: "assistant", content: acc,
+          model_slug: null, created_at: new Date().toISOString(),
+        } as Message]);
+      }
+      if (failure && !acc) setMessages((prev) => prev.filter((m) => m.id >= 0 || m.role !== "user"));
+      setStreamText(null);
+      setStreamModel(null);
+      await Promise.all([loadConversations(), loadUsage()]);
     } catch (err) {
       reportError(err, "消息发送失败");
+      setStreamText(null);
     } finally {
       setSending(false);
     }
@@ -395,17 +468,59 @@ export default function Home() {
                   <p>{m.content}</p>
                 </div>
               ))}
-              {sending && <div className="loadingRow"><Loader2 className="spin" size={16} /> 正在写入云端…</div>}
+              {streamText !== null && streamText !== "" && (
+                <div className="message assistant streaming">
+                  <b>盐AI{streamModel ? ` · ${streamModel}` : ""}</b>
+                  <p>{streamText}<span className="caret" /></p>
+                </div>
+              )}
+              {sending && streamText === null && (
+                <div className="loadingRow"><Loader2 className="spin" size={16} /> 正在写入云端…</div>
+              )}
               {notice && <div className="noticeRow">{notice}</div>}
             </div>
           )}
 
           <div className="composerWrap">
             <div className="modelRow">
-              <button className="modelSelect" type="button" disabled>
-                <Sparkles size={15} />自动选择模型<ChevronDown size={14} />
-              </button>
-              <span className="safeLabel">本阶段未接入模型 · 消息仅云端保存</span>
+              <div className="modelPickWrap">
+                <button className="modelSelect" type="button" onClick={() => setPickerOpen((v) => !v)}>
+                  <Sparkles size={15} />
+                  {modelSlug === "auto"
+                    ? "自动选择模型"
+                    : catalog?.models.find((m) => m.slug === modelSlug)?.label ?? modelSlug}
+                  <ChevronDown size={14} />
+                </button>
+                {pickerOpen && (
+                  <div className="modelPickList">
+                    <button className={modelSlug === "auto" ? "modelItem active" : "modelItem"}
+                            onClick={() => { setModelSlug("auto"); setPickerOpen(false); }}>
+                      <b>自动选择</b>
+                      <small>按任务类型挑一个已配置 Key 的模型</small>
+                    </button>
+                    {(catalog?.models ?? []).map((m) => (
+                      <button key={m.slug}
+                              className={`modelItem ${modelSlug === m.slug ? "active" : ""} ${m.configured ? "" : "off"}`}
+                              disabled={!m.configured}
+                              title={m.configured ? m.label : `未配置 ${m.key_env}`}
+                              onClick={() => { setModelSlug(m.slug); setPickerOpen(false); }}>
+                        <b>{m.label}{m.configured ? "" : " · 未连接"}</b>
+                        <small>{m.provider_label}{m.free_tier ? " · 有免费额度" : ""}</small>
+                      </button>
+                    ))}
+                    {catalog && catalog.configured_count === 0 && (
+                      <div className="modelHint">
+                        当前没有任何厂商配置 API Key，发送只会保存到云端，不会产生 AI 回复。
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+              <span className="safeLabel">
+                {catalog && catalog.configured_count > 0
+                  ? `已连接 ${catalog.configured_count} 个模型 · 回复为真实流式输出`
+                  : "未配置模型 Key · 消息仅云端保存"}
+              </span>
             </div>
             <div className="composer">
               <textarea
@@ -428,7 +543,7 @@ export default function Home() {
               </div>
             </div>
             <div className="disclaimer">
-              盐AI 开发预览版 · 对话已真实保存到 PostgreSQL · AI 回复功能待模型接入后开放
+              盐AI 开发预览版 · 对话已真实保存到 PostgreSQL · 已接入统一模型适配层（未配置 Key 的模型明确显示未连接）
             </div>
           </div>
         </div>
@@ -447,6 +562,10 @@ export default function Home() {
               </button>
               <button className={tab === "password" ? "tab active" : "tab"} onClick={() => setTab("password")}>
                 <KeyRound size={14} /> 修改密码
+              </button>
+              <button className={tab === "models" ? "tab active" : "tab"}
+                      onClick={() => { setTab("models"); loadCatalog(); loadUsage(); }}>
+                <Cpu size={14} /> 模型与用量
               </button>
             </div>
 
@@ -505,6 +624,50 @@ export default function Home() {
                   {pwdBusy ? "提交中…" : "修改密码并退出其他设备"}
                 </button>
               </form>
+            )}
+
+            {tab === "models" && (
+              <div className="modalBody">
+                <p className="modalHint">
+                  已连接 {catalog?.configured_count ?? 0} / {catalog?.total_count ?? 0} 个模型。
+                  Key 只存在服务端环境变量，前端拿不到；未连接的模型不会发起任何请求。
+                </p>
+                <ul className="deviceList">
+                  {(catalog?.models ?? []).map((m) => (
+                    <li key={m.slug} className="deviceItem">
+                      <div className="deviceIcon"><Cpu size={16} /></div>
+                      <div className="deviceMeta">
+                        <b>{m.label}</b>
+                        <small>
+                          {m.provider_label} · {m.slug}
+                          {m.free_tier ? " · 有官方免费额度" : " · 付费模型默认关闭"}
+                          {m.note ? ` · ${m.note}` : ""}
+                        </small>
+                      </div>
+                      <span className={m.configured ? "pillOk" : "pillMuted"}>
+                        {m.configured ? "已连接" : "未连接"}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                <div className="usageBox">
+                  <div className="usageHead"><Activity size={14} /> 最近用量</div>
+                  {usage && usage.by_model.length > 0 ? (
+                    <ul className="usageList">
+                      {usage.by_model.map((u) => (
+                        <li key={u.model_slug}>
+                          <b>{u.model_slug}</b>
+                          <span>{u.calls} 次 · 输入 {u.prompt_tokens} / 输出 {u.completion_tokens} tokens
+                            {u.avg_latency_ms ? ` · 平均 ${u.avg_latency_ms}ms` : ""}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="modalHint">还没有真实调用记录。未配置 Key 时不会产生任何用量。</p>
+                  )}
+                  <p className="modalHint">{usage?.cost_note ?? "费用按厂商价目表计算，平台不内置价格表。"}</p>
+                </div>
+              </div>
             )}
           </div>
         </div>

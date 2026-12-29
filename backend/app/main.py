@@ -6,7 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.auth_cookies import CSRFMiddleware
 from app.config import settings
 from app.db import SessionLocal, ping
-from app.routers import auth, conversations, health, sessions as sessions_router
+from app.routers import auth, chat, conversations, health, models as models_router, sessions as sessions_router
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("yanai")
@@ -26,12 +26,14 @@ app.include_router(health.router)
 app.add_middleware(CSRFMiddleware)  # 写操作双提交校验，必须加在各路由之前
 app.include_router(auth.router)
 app.include_router(sessions_router.router)
+app.include_router(models_router.router)
+app.include_router(chat.router)
 app.include_router(conversations.router)
 
 
 @app.get("/api/v1")
 def api_root():
-    return {"name": "盐AI", "version": "0.3.0", "stage": "phase3-auth-sessions", "auth": "httpOnly-cookie"}
+    return {"name": "盐AI", "version": "0.4.0", "stage": "phase4-model-layer", "auth": "httpOnly-cookie"}
 
 
 @app.on_event("startup")

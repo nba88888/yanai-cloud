@@ -1,0 +1,146 @@
+"""模型路由、重试、备用模型与用量记账。"""
+
+import time
+from dataclasses import dataclass
+from typing import AsyncIterator
+
+from sqlalchemy.orm import Session as OrmSession
+
+from app.llm.client import ModelNotConfigured, UpstreamError, StreamChunk, api_key_for, stream_chat
+from app.llm.registry import BY_SLUG, MODELS, PROVIDERS, ModelSpec
+from app.models import ModelUsage
+from app.sessions import utcnow
+
+
+@dataclass
+class RouteResult:
+    spec: ModelSpec
+    fallback_from: str | None = None
+
+
+def pick_model(requested: str | None, task: str | None = None) -> RouteResult:
+    """手动指定优先；auto 时按任务类型挑一个已配置的模型。"""
+    if requested and requested not in ("auto", ""):
+        spec = BY_SLUG.get(requested)
+        if spec is None:
+            raise KeyError(requested)
+        return RouteResult(spec)
+    # 自动路由：只挑已配置 Key 的模型，绝不假装可用
+    candidates = {
+        "fast": ["groq/llama-3-3-70b", "google/gemini-2.0-flash", "openai/gpt-4o-mini"],
+        "reasoning": ["anthropic/claude-3-5-haiku", "openai/gpt-4o", "deepseek/deepseek-chat"],
+        "long": ["google/gemini-2.0-flash", "moonshot/moonshot-v1-8k", "openai/gpt-4o-mini"],
+    }.get(task or "fast", [])
+    for slug in candidates:
+        spec = BY_SLUG[slug]
+        if api_key_for(spec.provider):
+            return RouteResult(spec)
+    for spec in MODELS:
+        if api_key_for(spec.provider):
+            return RouteResult(spec)
+    raise ModelNotConfigured("全部厂商", "OPENAI_API_KEY / GROQ_API_KEY 等")
+
+
+def backup_for(spec: ModelSpec) -> ModelSpec | None:
+    """同一任务找一个不同厂商、已配置 Key 的备用模型（不跨模型伪装）。"""
+    for candidate in MODELS:
+        if candidate.provider != spec.provider and api_key_for(candidate.provider):
+            return candidate
+    return None
+
+
+def build_messages(system_prompt: str | None, history: list[dict]) -> list[dict]:
+    msgs = []
+    if system_prompt:
+        msgs.append({"role": "system", "content": system_prompt})
+    msgs.extend(history)
+    return msgs
+
+
+async def stream_with_fallback(
+    spec: ModelSpec, messages: list[dict], attempts: int = 2
+) -> AsyncIterator[tuple[StreamChunk, ModelSpec]]:
+    """主模型失败自动重试一次；仍失败且有备用模型则切换，并在事件里说明。"""
+    last_error: Exception | None = None
+    for attempt in range(attempts):
+        try:
+            async for chunk in stream_chat(spec, messages):
+                yield chunk, spec
+            return
+        except ModelNotConfigured:
+            raise
+        except (UpstreamError, Exception) as exc:  # noqa: BLE001
+            last_error = exc
+            if attempt + 1 < attempts:
+                continue
+    backup = backup_for(spec)
+    if backup is None:
+        raise last_error if last_error else RuntimeError("模型调用失败")
+    yield StreamChunk(delta=""), backup  # 占位，调用方据 spec 变化识别已切换
+    async for chunk in stream_chat(backup, messages):
+        yield chunk, backup
+
+
+def record_usage(
+    db: OrmSession,
+    user_id: int,
+    conversation_id: int | None,
+    spec: ModelSpec,
+    prompt_tokens: int | None,
+    completion_tokens: int | None,
+    usage_source: str,
+    latency_ms: int,
+    status: str,
+    error: str | None = None,
+    fallback_from: str | None = None,
+) -> ModelUsage:
+    row = ModelUsage(
+        user_id=user_id,
+        conversation_id=conversation_id,
+        model_slug=spec.slug,
+        provider=spec.provider,
+        prompt_tokens=prompt_tokens,
+        completion_tokens=completion_tokens,
+        usage_source=usage_source,
+        latency_ms=latency_ms,
+        status=status,
+        error=(error or "")[:255] or None,
+        fallback_from=fallback_from,
+        created_at=utcnow(),
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return row
+
+
+def model_catalog() -> list[dict]:
+    """给前端的模型清单：Key 是否配置、免费额度说明都如实返回。"""
+    out = []
+    for spec in MODELS:
+        provider = PROVIDERS[spec.provider]
+        out.append({
+            "slug": spec.slug,
+            "label": spec.label,
+            "provider": spec.provider,
+            "provider_label": spec.provider_label,
+            "configured": api_key_for(spec.provider) is not None,
+            "free_tier": spec.free_tier,
+            "note": spec.note,
+            "docs": provider["docs"],
+            "key_env": provider["key_env"],
+        })
+    return out
+
+
+def provider_catalog() -> list[dict]:
+    return [
+        {
+            "id": pid,
+            "label": p["label"],
+            "configured": api_key_for(pid) is not None,
+            "key_env": p["key_env"],
+            "models": [m.slug for m in MODELS if m.provider == pid],
+        }
+        for pid, p in PROVIDERS.items()
+    ]

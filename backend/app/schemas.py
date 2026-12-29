@@ -94,3 +94,10 @@ class DbHealth(BaseModel):
     database: str
     tables: dict[str, int] = {}
     error: str | None = None
+
+
+class ChatStreamIn(BaseModel):
+    conversation_id: int
+    content: str = Field(min_length=1, max_length=20000)
+    model_slug: str | None = Field(default="auto", max_length=80)
+    task: str | None = Field(default=None, max_length=24)

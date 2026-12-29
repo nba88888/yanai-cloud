@@ -25,6 +25,55 @@ export type Session = {
   current: boolean;
 };
 export type RevokeResult = { revoked: number; message: string };
+export type ModelInfo = {
+  slug: string;
+  label: string;
+  provider: string;
+  provider_label: string;
+  configured: boolean;
+  free_tier: boolean;
+  note: string;
+  docs: string;
+  key_env: string;
+};
+export type ModelCatalog = {
+  models: ModelInfo[];
+  providers: { id: string; label: string; configured: boolean; key_env: string; models: string[] }[];
+  configured_count: number;
+  total_count: number;
+  note: string;
+};
+export type UsageSummary = {
+  by_model: {
+    model_slug: string;
+    calls: number;
+    prompt_tokens: number;
+    completion_tokens: number;
+    avg_latency_ms: number | null;
+  }[];
+  recent: {
+    model_slug: string;
+    provider: string;
+    status: string;
+    prompt_tokens: number | null;
+    completion_tokens: number | null;
+    usage_source: string;
+    latency_ms: number | null;
+    fallback_from: string | null;
+    created_at: string;
+    error: string | null;
+  }[];
+  cost_note: string;
+  model_count: number;
+};
+export type StreamHandler = {
+  onMeta?: (meta: { model: string; label: string; fallback_from: string | null; notice?: string }) => void;
+  onDelta?: (text: string) => void;
+  onUsage?: (usage: { prompt_tokens: number | null; completion_tokens: number | null; latency_ms: number }) => void;
+  onWarning?: (message: string) => void;
+  onError?: (message: string) => void;
+  onDone?: () => void;
+};
 
 export class ApiError extends Error {
   status: number;
@@ -162,6 +211,8 @@ export const api = {
   revokeSession: (id: number) => request<RevokeResult>(`/api/v1/sessions/${id}`, { method: "DELETE" }),
   revokeOthers: () => request<RevokeResult>("/api/v1/sessions/revoke-others", { method: "POST" }),
   revokeAll: () => request<RevokeResult>("/api/v1/sessions/revoke-all", { method: "POST" }),
+  listModels: () => request<ModelCatalog>("/api/v1/models"),
+  usageSummary: () => request<UsageSummary>("/api/v1/usage/summary"),
   dbHealth: () => request<{ ok: boolean; tables: Record<string, number> | null; error: string | null }>(
     "/api/v1/health/db", {}, false),
   listConversations: () => request<Conversation[]>("/api/v1/conversations"),
@@ -175,3 +226,74 @@ export const api = {
       body: JSON.stringify({ content }),
     }),
 };
+
+// 流式对话：POST 一次，逐块读 SSE（fetch + ReadableStream），不走 EventSource（需要 POST + 请求头）
+export async function streamChat(
+  conversationId: number,
+  content: string,
+  modelSlug: string,
+  handlers: StreamHandler,
+): Promise<void> {
+  const res = await fetch(`${BASE}/api/v1/chat/stream`, {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken() },
+    body: JSON.stringify({ conversation_id: conversationId, content, model_slug: modelSlug }),
+  });
+
+  if (!res.ok || !res.body) {
+    const text = await res.text().catch(() => "");
+    let message = `模型调用失败（HTTP ${res.status}）`;
+    try {
+      const parsed = JSON.parse(text);
+      if (typeof parsed.detail === "string") message = parsed.detail;
+    } catch {
+      /* 保留默认提示 */
+    }
+    handlers.onError?.(message);
+    return;
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const parts = buffer.split("\n\n");
+    buffer = parts.pop() ?? "";
+    for (const part of parts) {
+      const line = part.split("\n").find((l) => l.startsWith("data: "));
+      if (!line) continue;
+      let evt: Record<string, unknown>;
+      try {
+        evt = JSON.parse(line.slice(6));
+      } catch {
+        continue;
+      }
+      switch (evt.type) {
+        case "meta":
+          handlers.onMeta?.(evt as never);
+          break;
+        case "delta":
+          handlers.onDelta?.(String(evt.text ?? ""));
+          break;
+        case "usage":
+          handlers.onUsage?.(evt as never);
+          break;
+        case "warning":
+          handlers.onWarning?.(String(evt.message ?? ""));
+          break;
+        case "error":
+          handlers.onError?.(String(evt.message ?? "模型调用失败"));
+          break;
+        case "done":
+          handlers.onDone?.();
+          break;
+        default:
+          break;
+      }
+    }
+  }
+}
