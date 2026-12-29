@@ -11,6 +11,8 @@ type Props = {
   onClose: () => void;
   onAuthError: (err: unknown) => boolean;
   onToast: (text: string) => void;
+  /** true = 作为工作台页面内嵌渲染，而不是全屏弹层 */
+  inline?: boolean;
 };
 
 const STATUS_LABEL: Record<string, string> = {
@@ -20,7 +22,7 @@ const SOURCE_LABEL: Record<string, string> = {
   auto: "对话自动识别", manual: "手动添加", merged: "合并而来",
 };
 
-export default function MemoryCenter({ open, onClose, onAuthError, onToast }: Props) {
+export default function MemoryCenter({ open, onClose, onAuthError, onToast, inline = false }: Props) {
   const [items, setItems] = useState<MemoryItem[]>([]);
   const [counts, setCounts] = useState<Partial<Record<MemoryCategory, number>>>({});
   const [pendingCount, setPendingCount] = useState(0);
@@ -176,7 +178,7 @@ export default function MemoryCenter({ open, onClose, onAuthError, onToast }: Pr
   ];
 
   return (
-    <div className="memOverlay" role="dialog" aria-label="长期记忆中心">
+    <div className={inline ? "memInline" : "memOverlay"} role="dialog" aria-label="长期记忆中心">
       <div className="memPanel">
         <header className="memHead">
           <div className="memTitleIcon"><BrainCircuit size={19} /></div>
@@ -190,7 +192,7 @@ export default function MemoryCenter({ open, onClose, onAuthError, onToast }: Pr
             <span>自动记忆 {config?.settings.auto_memory_enabled ? "已开启" : "已关闭"}</span>
           </label>
           <button className="memIconBtn" onClick={() => { setCreating(true); setErr(null); }} aria-label="手动新增记忆"><Plus size={16} /></button>
-          <button className="memIconBtn" onClick={onClose} aria-label="关闭"><X size={17} /></button>
+          {!inline && <button className="memIconBtn" onClick={onClose} aria-label="关闭"><X size={17} /></button>}
         </header>
 
         <div className="memBody">

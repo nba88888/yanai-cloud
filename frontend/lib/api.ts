@@ -266,6 +266,26 @@ const deviceHeaders = () => ({
   "X-Device-Platform": devicePlatform(),
 });
 
+
+export type ThemeId = "deep-space" | "glass" | "future-blue" | "silver";
+export type WallpaperId = "nebula" | "aurora" | "grid" | "none" | "custom";
+export type Preferences = {
+  theme: ThemeId;
+  wallpaper: WallpaperId;
+  has_custom_wallpaper: boolean;
+  brightness: number;
+  blur: number;
+  transparency: number;
+  sidebar_collapsed: boolean;
+  updated_at: string;
+  themes: { id: ThemeId; label: string; tone: "dark" | "light" }[];
+  wallpapers: { id: WallpaperId; label: string }[];
+};
+export type PreferencePatch = {
+  theme?: ThemeId; wallpaper?: WallpaperId; brightness?: number;
+  blur?: number; transparency?: number; sidebar_collapsed?: boolean;
+};
+
 export const api = {
   register: (email: string, password: string, display_name?: string) =>
     request<AuthResult>("/api/v1/auth/register", {
@@ -290,6 +310,16 @@ export const api = {
   revokeSession: (id: number) => request<RevokeResult>(`/api/v1/sessions/${id}`, { method: "DELETE" }),
   revokeOthers: () => request<RevokeResult>("/api/v1/sessions/revoke-others", { method: "POST" }),
   revokeAll: () => request<RevokeResult>("/api/v1/sessions/revoke-all", { method: "POST" }),
+  getPreferences: () => request<Preferences>("/api/v1/preferences"),
+  updatePreferences: (patch: PreferencePatch) =>
+    request<Preferences>("/api/v1/preferences", { method: "PUT", body: JSON.stringify(patch) }),
+  uploadWallpaper: (file: File) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    return request<Preferences>("/api/v1/preferences/wallpaper", { method: "POST", body: fd });
+  },
+  deleteWallpaper: () => request<Preferences>("/api/v1/preferences/wallpaper", { method: "DELETE" }),
+  wallpaperUrl: () => `${BASE}/api/v1/preferences/wallpaper`,
   listModels: () => request<ModelCatalog>("/api/v1/models"),
   usageSummary: () => request<UsageSummary>("/api/v1/usage/summary"),
   dbHealth: () => request<{ ok: boolean; tables: Record<string, number> | null; error: string | null }>(

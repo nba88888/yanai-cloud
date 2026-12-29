@@ -275,3 +275,23 @@ class KnowledgeChunk(Base):
     idx: Mapped[int] = mapped_column(nullable=False, default=0)
     content: Mapped[str] = mapped_column(Text, nullable=False)
     tokens: Mapped[str] = mapped_column(Text, nullable=False, default="")
+
+
+class UserPreference(Base):
+    """界面主题与壁纸设置：跨设备保存（服务端为准）。"""
+
+    __tablename__ = "user_preferences"
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    theme: Mapped[str] = mapped_column(String(32), nullable=False, default="deep-space")
+    wallpaper: Mapped[str] = mapped_column(String(32), nullable=False, default="nebula")
+    custom_wallpaper: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    brightness: Mapped[int] = mapped_column(nullable=False, default=100)
+    blur: Mapped[int] = mapped_column(nullable=False, default=0)
+    transparency: Mapped[int] = mapped_column(nullable=False, default=30)
+    sidebar_collapsed: Mapped[bool] = mapped_column(nullable=False, default=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )

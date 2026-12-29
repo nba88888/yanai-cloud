@@ -142,3 +142,12 @@ class KnowledgeAnalyzeIn(BaseModel):
     confirm_paid: bool = False
     max_cost_usd: float | None = Field(default=None, ge=0)
     save_to_memory: bool = False
+
+
+class PreferenceIn(BaseModel):
+    theme: str | None = Field(default=None, max_length=32)
+    wallpaper: str | None = Field(default=None, max_length=32)
+    brightness: int | None = Field(default=None, ge=0, le=200)
+    blur: int | None = Field(default=None, ge=0, le=100)
+    transparency: int | None = Field(default=None, ge=0, le=100)
+    sidebar_collapsed: bool | None = None

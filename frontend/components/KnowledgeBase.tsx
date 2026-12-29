@@ -15,6 +15,8 @@ type Props = {
   onAuthError: (err: unknown) => boolean;
   onToast: (text: string) => void;
   catalog: ModelCatalog | null;
+  /** true = 作为工作台页面内嵌渲染，而不是全屏弹层 */
+  inline?: boolean;
 };
 
 function fmtSize(n: number): string {
@@ -25,7 +27,7 @@ function fmtSize(n: number): string {
 
 const STATUS_LABEL: Record<string, string> = { ready: "可检索", pending: "解析中", failed: "解析失败" };
 
-export default function KnowledgeBase({ open, onClose, onAuthError, onToast, catalog }: Props) {
+export default function KnowledgeBase({ open, onClose, onAuthError, onToast, catalog, inline = false }: Props) {
   const [files, setFiles] = useState<KnowledgeFile[]>([]);
   const [allowed, setAllowed] = useState<string[]>([]);
   const [maxBytes, setMaxBytes] = useState(0);
@@ -191,7 +193,7 @@ export default function KnowledgeBase({ open, onClose, onAuthError, onToast, cat
   const configured = catalog?.models.filter((m) => m.configured) ?? [];
 
   return (
-    <div className="kbOverlay" role="dialog" aria-label="文件知识库">
+    <div className={inline ? "kbInline" : "kbOverlay"} role="dialog" aria-label="文件知识库">
       <div className="kbPanel">
         <header className="kbHead">
           <div className="kbTitleIcon"><Database size={19} /></div>
@@ -200,7 +202,7 @@ export default function KnowledgeBase({ open, onClose, onAuthError, onToast, cat
             <small>支持 {allowed.join(" / ") || "PDF / DOCX / XLSX / TXT / MD / CSV"}，单文件上限 {maxBytes ? fmtSize(maxBytes) : "20 MB"}</small>
           </div>
           <button className="memIconBtn" onClick={() => fileInput.current?.click()} aria-label="上传文件"><Upload size={16} /></button>
-          <button className="memIconBtn" onClick={onClose} aria-label="关闭"><X size={17} /></button>
+          {!inline && <button className="memIconBtn" onClick={onClose} aria-label="关闭"><X size={17} /></button>}
           <input ref={fileInput} type="file" multiple hidden
                  accept=".pdf,.docx,.xlsx,.txt,.md,.markdown,.csv"
                  onChange={(e) => doUpload(e.target.files)} />
