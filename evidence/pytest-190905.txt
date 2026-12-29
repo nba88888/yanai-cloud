@@ -1,0 +1,6 @@
+tests/test_phase2.py::test_bogus_token_cookie_rejected
+  /home/user/yanai-cloud/backend/.venv/lib/python3.12/site-packages/starlette/testclient.py:484: DeprecationWarning: Setting per-request cookies=<...> is being deprecated, because the expected behaviour on cookie persistence is ambiguous. Set cookies directly on the client instance instead.
+    return super().request(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+106 passed, 6 warnings in 45.82s
