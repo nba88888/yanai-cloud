@@ -1,0 +1,13 @@
+.git
+**/node_modules
+**/.next
+**/.venv
+**/__pycache__
+**/.pytest_cache
+backend/storage
+backend/.env
+backend/.env.production
+frontend/.env.local
+*.log
+shots
+src.zip

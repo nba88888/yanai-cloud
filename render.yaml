@@ -1,0 +1,30 @@
+# Render 免费方案蓝图（无需信用卡）：
+# 1 个 Web Service（Docker，Next.js + FastAPI 同容器）+ 1 个免费 PostgreSQL
+services:
+  - type: web
+    name: yanai-cloud
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /backend/api/v1
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: SECRET_KEY
+        generateValue: true          # Render 自动生成 64 位随机值，不写进 Git
+      - key: DATABASE_URL
+        fromDatabase:
+          name: yanai-db
+          property: connectionString
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: ACCESS_TOKEN_EXPIRE_MINUTES
+        value: "30"
+
+databases:
+  - name: yanai-db
+    plan: free
+    region: singapore
+    databaseName: yanai
+    user: yanai
