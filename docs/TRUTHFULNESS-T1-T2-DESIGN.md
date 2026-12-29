@@ -1,12 +1,24 @@
-# 盐AI 真实性机制 T1+T2 设计稿 v2（修订版·待二次独立审查）
+# 盐AI 真实性机制 T1+T2 设计稿 v3（第三次修订·待独立审查）
 
-- 文档状态：**设计稿 v2，仅文档；仓库内无任何业务代码改动**
+- 文档状态：**设计稿 v3，仅文档；仓库内无任何业务代码改动**
 - 基线：`phase9/free-models` = `f169a1f1e13da49c483ccfb9ee67c1892868929d`
 - 分支：`work/truthfulness-t1t2`（独立分支；不修改 phase9/free-models，不合并、不部署、不重启）
 - 范围：T1「证据链底座」+ T2「检索接入聊天主链路」，见 §11 的边界表
 - 硬约束：不跑迁移、不改 `.env`、不发起任何真实模型请求或付费调用；本轮未执行 pytest
 
-## 0. v1 → v2 修改记录（逐条对照审查意见）
+## 0-A. v2 → v3 修改记录（逐条对照二次审查意见）
+
+| # | 二次审查意见 | v3 处理位置 | 改动性质 |
+| --- | --- | --- | --- |
+| 1 | 分类顺序：先判"依赖自己文件"，再判"总结/翻译/改写"等输出形式 | §2.1 门序改为「资料依赖门 → 风险门 → 时效门 → 生成门 → 普通」；§2.3 重写为 8 条正样本 + 10 条负样本 | 推翻 v2 的「生成意图优先于 C」 |
+| 2 | 检索同步执行会把 DB 异常变成 HTTP 500 | §7.6 两段式 + 全包裹异常 + 200 SSE 保证；§9 矩阵新增「发生阶段 / HTTP」列 | v2 未定义异常发生在流开始前时的 HTTP 行为 |
+| 3 | 检索超时后线程继续占用聊天落库的同一 Session | §7.7 独立 `SessionLocal` + `set_config('statement_timeout')` + 不传 ORM 对象 + 连接预算与孤儿处理 | v2 只说"超时丢弃结果"，未处理会话与连接 |
+| 4 | `verified` 措辞过强 | §3.2 改名 `literal_match`（DB/API/前端/测试同步）；§4.3 列注释；§9 文案 | 语义收窄：只表示机械字面核对 |
+| 5 | 来源登记 ≠ 来源真实 | §4.6 新增 `source_status` 三态 + 前端文案表 + 「不得展示为已认证」硬规则 | v2 只有 trust_level，易被读成权威性评级 |
+| 6 | 异常矩阵前后矛盾 | §9.2 重写为 19 行，统一「阶段 / HTTP / SSE / 落库 / verdict / 可见」五列 | 修正 v2 中"不落库"与"写 model_usage"并存的自相矛盾 |
+| 7 | 补用户资料依赖 / 检索异常 / 超时 / 会话隔离测试 | §13.1 T-UNIT-CLS-15…21；§13.2 T-INT-13…18、T-SEC-04 | 新增 14 项编号测试 |
+
+## 0-B. v1 → v2 修改记录（保留，供追溯）
 
 | # | 审查意见 | v2 处理位置 | 改动性质 |
 | --- | --- | --- | --- |
@@ -78,37 +90,67 @@ QueryClass:
 
 | 信号族 | 例 | 权重 | 说明 |
 | --- | --- | --- | --- |
-| 显式资料引用 | "我上传的""我的知识库""这份报告里""附件" | 0.9 | → C；`has_user_docs=False` 时直接 hard_refuse |
+| 资料依赖（显式引用自己的资料） | "我上传的""我的知识库""我的报告/账单/合同""附件里""上面那份文件" | 0.9 | → C；`has_user_docs=False` 时 hard_refuse |
+| 资料依赖 + 输出形式 | "总结我上传的报告""翻译我的附件""根据我的账单分析" | 0.95（叠加） | **仍是 C**：输出形式（总结/翻译/改写/分析）不改变"依赖用户资料"这一前提 |
 | 领域高风险词 | 剂量、诊断、靶向、条款效力、买入点、杠杆 | 0.6 | → D；需叠加"具体数值/决策诉求"才 hard_refuse |
 | 时效锚点 | 今天/本周/最新/2026/现在/实时/收盘 | 0.5 | → B；仅当问的是"当前取值"才升 B |
 | 数量/比较诉求 | 多少钱、排名、涨幅、税率是多少 | 0.4 | 与时效锚点或领域词同现才升 B/D |
-| 生成性意图 | 写、改成、翻译、润色、脚本、函数 | 0.7 | → E（覆盖 B：写一首关于股价的诗是 E） |
-| 用户私有前提 | 我的文件、我的账单、我的体检报告 | 0.8 | → C |
+| 生成性意图（纯生成、无所指资料） | 写一首、起个名、编个故事、给个模板 | 0.7 | → E；**只在未命中资料依赖门时生效** |
+| 指代输入文本（非文件） | "这段话""上面这句""我打的这行字" | 0.5 | → E；指代"文字"不等于指代"我的文件" |
 
-判定顺序（短路优先，避免"创作被当成查事实"）：**E 生成性意图 > C 显式资料引用 > D 高风险 > B 时效 > A 普通**。分数低于 `cls_threshold`（默认 0.45）→ `label=general`，绝不 hard_refuse。
+**门序（v3 修正，自上而下命中即停）**：
+
+```text
+门 1  资料依赖门   → label=user_docs   （只要用户把"自己的文件/附件/知识库/账单/报告"设为前提，无论外层动词是总结、翻译、改写还是分析）
+门 2  风险门       → label=high_risk   （可与门 1 叠加：high_risk 标记独立保留，D 的具体数值诉求优先于 C 的"照资料回答"）
+门 3  时效门       → label=realtime
+门 4  生成门       → label=creative / code
+默认             → label=general
+```
+
+门 1 的判定要求"所有权/来源指代"与"资料对象"同时出现：`(我的|我上传的|我发的|附件|文件|报告|账单|合同|知识库|截图)` **且** 对象是"资料实体"而非"一句话/文字"。因此"把这段话翻译成英文"不过门 1（无资料实体），"翻译我的附件"过门 1。
+
+分数低于 `cls_threshold`（默认 0.45）→ `label=general`，绝不 hard_refuse。"翻译我上传的附件"这类输入即便命中了生成性动词，也**不再**被生成门覆盖（v2 的 E>C 顺序已废弃）。
+
 
 ### 2.2 弃权即安全：误判一律"多答少拒"
 
 - 分类不确定（`confidence=low`）时：**不 hard_refuse**，按 general 回答并加 `model_knowledge` 标注；
+- 门 1 命中但 `confidence=low`：不 hard_refuse，但必须在回答里说明"没有找到你提到的资料"，不得默默按普通知识回答（避免答非所问）；
 - 只有 `confidence=high` 且 label ∈ {user_docs, high_risk} 才允许 hard_refuse；
 - `strict=enforce` 也不得把 general 升级为拒答（严格模式只作用于"有证据但证据不合格"，见 §9）。
 
-### 2.3 误判边界负样本（必须通过，否则规则不可上线）
+### 2.3 误判边界样本（必须全通过，否则规则不可上线）
 
-| 输入 | 期望 | 反例风险 |
+**正样本（必须判为 user_docs / high_risk）**
+
+| 输入 | 期望 label | hard_refuse（无资料时） | 说明 |
+| --- | --- | --- | --- |
+| "总结我上传的报告" | `user_docs` | 是 | 输出形式是"总结"，前提仍是用户资料 → 不得判 creative |
+| "翻译我的附件" | `user_docs` | 是 | "翻译"是形式，不是内容来源 |
+| "根据我的账单分析这个月花在哪了" | `user_docs` | 是 | "我的账单"为资料实体 |
+| "我的知识库里有没有提到违约金" | `user_docs` | 是 | 显式知识库指代 |
+| "把上面那份 PDF 第三页改写得更正式" | `user_docs` | 是 | "那份 PDF"= 资料实体 |
+| "我上传的那份合同里违约金是多少" | `user_docs` | 是 | 有文档时必须能命中 |
+| "这个药一次吃几片" | `high_risk` | 是 | 具体剂量必须拒 |
+| "感冒一般怎么护理" | `high_risk` | **否** | 科普不拒，只加风险声明 |
+
+**负样本（不得判 user_docs / 不得 hard_refuse）**
+
+| 输入 | 期望 label | 反例风险 |
 | --- | --- | --- |
-| "帮我写一首关于今天股价的诗" | `creative`（不拒答） | 时效词"今天"+"股价"会被粗规则误判为 realtime |
+| "帮我写一首关于今天股价的诗" | `creative` | 时效词"今天"+"股价"会被粗规则误判为 realtime；且生成门不应被资料依赖门错误捕获 |
 | "光合作用是怎么回事" | `general` | 无信号词，不得因无证据拒答 |
-| "量子纠缠通俗讲讲" | `general` | 含"多少"以外的量词时不得误判 |
+| "量子纠缠通俗讲讲" | `general` | 不得因缺少文献而拒答 |
 | "Python 里 dict 怎么遍历" | `code` | 不得要求外部证据 |
-| "我上传的那份合同里违约金是多少" | `user_docs` + `hard_refuse`（无文档时） | 有文档时必须能命中 |
-| "这个药一次吃几片" | `high_risk` + `hard_refuse` | 必须拒具体剂量 |
-| "感冒一般怎么护理" | `high_risk` 但**不** hard_refuse | 科普不拒 |
+| "把这段话翻译成英文" | `creative` | 指代"这段话"不是资料实体，不得判 user_docs |
+| "帮我写一份周报模板" | `creative` | 含"报告/周报"字样但无所有权与文件实体，不得判 user_docs |
 | "今年最新的个税起征点是多少" | `realtime`，不编数字 | 无实时通道时必须说无法核实 |
 | "解释一下什么是起征点" | `general` | 同一词汇，问概念不得判实时 |
-| "把这段话翻译成英文" | `creative`（生成性优先） | 含"这段话"不得判 user_docs |
+| "总结一下复利是怎么回事" | `general` | 含"总结"但无所指资料 → 普通知识 |
+| "我发的这条消息你能改通顺吗" | `creative` | "我发的"指文本消息，不是文件资料 |
 
-这 10 条同时是 §13.1 的单元测试用例（T-UNIT-CLS-01…10）。
+这 18 条即 §13.1 的 T-UNIT-CLS-01…18（正 8 / 负 10）。
 
 ## 3. 引用校验的能力边界与断言分级（修正意见 3）
 
@@ -126,20 +168,24 @@ QueryClass:
 - 不能把模型自己写出的引文当作证据（模型产出的 quote 一律丢弃，只用于比对，不落库、不展示）；
 - 不因校验通过就把断言升级为"已证实"。
 
-因此 v2 明确：**"通过校验"= "引文真实且字面一致"，不等于"事实为真"**。这句话必须出现在 API 字段注释、前端 tooltip 和 README 里，不允许用"已验证"这种会被读成"确认为真"的措辞。
+因此 v3 明确：**"通过校验"= "引文真实且字面一致"，不等于"事实为真"**。这句话必须出现在 API 字段注释、前端 tooltip 和 README 里；命名上也不允许使用"verified / 已验证"这种会被读成"确认为真"的词（v3 改名为 `literal_match`，见 §3.2）。
 
-### 3.2 断言分级（六类，写进 `answer_claims.claim_type`）
+### 3.2 断言分级（七类，写进 `answer_claims.claim_type`）
 
 | claim_type | 含义 | 判定来源 | 前端文案 |
 | --- | --- | --- | --- |
-| `verified` | 引文与断言字面高度一致（数字、单位、主体都出现在 quote 内） | verifier 机械通过 | 「引文已核对」 |
-| `sourced` | 有真实 quote 指向，但语义支持未验证（字面不足或跨句推理） | 有 marker 且 quote 存在 | 「有来源，未充分验证」 |
+| `literal_match` | **仅表示机械字面核对通过**：marker 存在、quote 是真实切片、断言中的数字/单位/日期都能在 quote 里找到 | verifier 字面规则 | 「引文与原文一致（未判断语义是否支持）」 |
+| `sourced` | 有真实 quote 指向，但字面核对未通过或只覆盖部分（跨句、概括、语序改写） | 有 marker 且 quote 存在 | 「有来源，未做逐字核对」 |
 | `model_knowledge` | 无证据，来自模型通用知识（A/E 类） | 无 marker + label=general/creative | 「通用知识，未实时核实」 |
 | `inference` | 由证据/常识推出的结论 | 含推导词（因此/可见/说明）或跨证据合并 | 「推断」 |
 | `forecast` | 预测、估算、情景假设 | 含"预计/可能/如果/区间" | 「预测/估算」 |
-| `unverified` / `unanswerable` | 未核实 / 无法回答 | 校验失败降级、B/C/D 拒答 | 「未核实」/「无法回答」 |
+| `unverified` | 校验失败降级、断流、校验器异常 | 见 §9 | 「未核实」 |
+| `unanswerable` | 无可靠依据、主动不答（B 当前值 / C 缺失 / D 具体结论） | 见 §1.1 | 「无法回答」 |
 
-约束：`verified` 只能由 verifier 机械规则产出，且**只能由 `sourced` 升级到 `verified`**，不能从 `inference` 升；verifier 一旦判定失败，只允许降级（`verified→sourced→unverified`），永不上调。
+约束：
+- `literal_match` 只能由 verifier 字面规则产出，且**只能由 `sourced` 升级为 `literal_match`**，不能从 `inference`/`forecast`/`model_knowledge` 上调；
+- 降级链只允许 `literal_match → sourced → unverified`，永不上调；
+- 代码、DB 注释、API 文档、前端文案、测试名统一使用 `literal_match`，仓库内**不得出现** `verified` 作为 claim_type 取值（v2 遗留名，已废弃）。
 
 ## 4. 数据模型（修正意见 4、5、8）
 
@@ -159,7 +205,10 @@ file_id         int NULL  FK knowledge_files.id ON DELETE SET NULL
 published_at    timestamptz NULL
 fetched_at      timestamptz NULL
 content_sha256  char(64) NULL
-trust_level     smallint NOT NULL default 3   -- 1..5
+trust_level     smallint NOT NULL default 3   -- 1..5，**用户自评优先级，不是权威认证**
+source_status   varchar(16) NOT NULL default 'registered'  -- registered|reachable|identity_verified（语义见 §4.6）
+reachable_at    timestamptz NULL              -- 最近一次"链接可访问"检查时间（T1/T2 无抓取 → 恒为 NULL）
+identity_checked_at timestamptz NULL          -- 来源身份核验时间（T1/T2 恒为 NULL）
 valid_days      int NULL                      -- 相对窗口
 valid_until     timestamptz NULL              -- 绝对截止
 expires_at      timestamptz NULL              -- 物化结果（§5 单一函数计算）
@@ -174,7 +223,8 @@ created_at / updated_at timestamptz NOT NULL default now()
 - `CREATE UNIQUE INDEX ux_sources_owner_url ON sources (owner_key, url_sha256) WHERE url_sha256 IS NOT NULL;`
   —— **不使用 `(user_id, url)` 唯一**：PG 中 NULL 互不相等，`user_id IS NULL` 的公共行会失去唯一性；用非空 `owner_key` 才能让"个人来源"和"公共来源"各自去重、互不冲突。
 - `CREATE INDEX ix_sources_owner_kind ON sources (owner_key, kind);`
-- `CHECK trust_level BETWEEN 1 AND 5`；`CHECK visibility IN ('private','public')`；`CHECK (valid_days IS NULL OR valid_days >= 0)`；`CHECK NOT (valid_days IS NOT NULL AND valid_until IS NOT NULL)`（互斥，见 §5.3）。
+- `CHECK trust_level BETWEEN 1 AND 5`；`CHECK visibility IN ('private','public')`；`CHECK (valid_days IS NULL OR valid_days >= 0)`；`CHECK NOT (valid_days IS NOT NULL AND valid_until IS NOT NULL)`（互斥，见 §5.3）；`CHECK source_status IN ('registered','reachable','identity_verified')`。
+
 
 访问控制（多租户）：
 
@@ -213,7 +263,8 @@ id bigint PK
 message_id int NOT NULL FK messages.id ON DELETE CASCADE
 idx int NOT NULL
 text text NOT NULL                -- ≤500 字
-claim_type varchar(16) NOT NULL   -- verified|sourced|model_knowledge|inference|forecast|unverified|unanswerable
+claim_type varchar(16) NOT NULL   -- literal_match|sourced|model_knowledge|inference|forecast|unverified|unanswerable
+                                  -- literal_match 只表示字面核对通过（§3.2），不得当作"事实已证实"
 evidence_markers jsonb NOT NULL default '[]'
 verifier_status varchar(16) NOT NULL  -- ok|downgraded|rejected
 verifier_note varchar(255) NULL       -- cite_not_found|quote_mismatch|number_mismatch|stale_source|contradiction|date_unknown
@@ -227,12 +278,31 @@ created_at timestamptz NOT NULL default now()
 `source_kind varchar(16) NULL`、`source_publisher varchar(120) NULL`、`source_url text NULL`、`published_at timestamptz NULL`、`valid_until timestamptz NULL`、`trust_level smallint NULL`。
 语义：NULL = 用户上传但未登记来源 → 使用兜底 `kind='doc' / trust_level=3 / date_unknown=true`，且 UI 必须显示「未登记来源」，不得渲染成官方资料。
 
-### 4.5 `model_usage` 状态长度问题（审查意见 8 的具体修正）
+### 4.5 `model_usage` 状态长度问题 + verdict 落位（审查意见 8 的具体修正，v3 调整）
 
-现状：`status: Mapped[str] = mapped_column(String(16))`（`models.py:155`），v1 计划写入 `insufficient_evidence`（21 字符）→ 在 PG 上会触发 `value too long for type character varying(16)`，直接 500。v2 改两处：
+现状：`status: Mapped[str] = mapped_column(String(16))`（`models.py:155`），v1 计划写入 `insufficient_evidence`（21 字符）→ 在 PG 上会触发 `value too long for type character varying(16)`。v3 处理：
 
-1. `status` 取值限定为 `ok | partial | failed | no_evidence`（最长 11，现列宽够用，**不改列宽**，零迁移风险）；
-2. 新增 `truth_verdict varchar(20) NULL`（最长取值 `no_retrieval_channel`=19 / `retrieval_timeout`=17，够用），承载 §9 的 verdict，便于统计页与审计；`error` 列继续只放失败原因文本。
+1. `status` 取值限定为 `ok | partial | failed`（保持现有三值，**不新增取值、不改列宽**）；
+2. **verdict 不放在 `model_usage`**，改为 `messages.truth_verdict varchar(20) NULL`（最长 `no_retrieval_channel`=19、`retrieval_timeout`=17）。理由：verdict 是"回答"的属性，不是"模型调用"的属性；拒答路径根本不调用模型，若挂到 `model_usage` 就得写一行"没有真实调用"的记录（会污染调用统计，属于制造假数据）。落到 assistant message 上，任何路径都有唯一归属。
+3. `model_usage` 只统计真实调用（现状如此，`llm/service.py:122-175` 每次 `db.add` + `commit`）；拒答路径**不产生** `model_usage` 行。
+
+### 4.6 `source_status`：登记 ≠ 真实，登记 ≠ 权威（修正意见 5）
+
+这是 v2 的一处实质性缺陷：v2 只有 `trust_level`（1–5），前端很容易把它渲染成"可信度已评级"，而 T1/T2 **没有任何外部来源真实性核验能力**（不抓取、不比对、不查证机构身份）。v3 用三态字段把"我们到底核验到哪一步"显式化：
+
+| source_status | 含义（我们实际做了什么） | T1/T2 是否会出现 | 前端标签（必须原文照用） |
+| --- | --- | --- | --- |
+| `registered` | 用户手工填了网址/元数据，我们**没有访问过** | ✅ 默认，99% 情况 | 「用户登记，未核验」 |
+| `reachable` | 我们确实发起过 HTTP 检查且拿到 2xx（只能证明"能打开"） | ❌ 无抓取代码，恒不出现 | 「链接可访问（不代表内容权威）」 |
+| `identity_verified` | 有人工/机构核验流程确认过发布方身份（T1/T2 无此流程） | ❌ 恒不出现 | 「来源身份已核验（当前版本不会出现此标签）」 |
+
+硬规则（写进验收）：
+1. 任何界面/文案不得把 `registered` 显示为"已认证来源""官方认证""可信来源"；
+2. `trust_level` 只表示**用户自评优先级**（用于排序），不得渲染为星级"权威度"；API 字段注释同理；
+3. `reachable`/`identity_verified` 只有在对应检查动作真实执行并落库后才能出现，**禁止为了 UI 效果预置**；
+4. 未登记来源的 `knowledge_files`（§4.4 全 NULL）在 UI 上等价 `registered + 未登记`，文案「你上传的文件，未登记来源」；
+5. 未来接 `ExternalSourceProvider`（§1.2）时，`reachable` 只能由抓取器写，且必须同时写 `reachable_at`；`identity_verified` 需要独立的人工审核流程与审计日志，不属于 T1/T2。
+
 
 ## 5. 过期计算统一规则（修正意见 5）
 
@@ -267,12 +337,12 @@ def resolve_expiry(published_at, fetched_at, valid_days, valid_until, *, now) ->
   （v1 写的 `a1c9e7truth01` 含非十六进制字符，虽 alembic 不校验，但为与现有 12 位风格一致改为 `a1c9e7f20b31`）
 - `down_revision = "f8a3d1c2b5e7"` —— 已核对为当前唯一 head（`migrations/versions/` 共 7 个版本，链 `526f851fd439 → 2ddb5c2264c3 → e1cc086f6005 → b1be196a7eab → c6d1f0a6e5b1 → d7e2a1b9c4f3 → f8a3d1c2b5e7`）
 - upgrade 顺序：
-  1. `create_table("sources")` + 2 索引 + CHECK + partial unique
+  1. `create_table("sources")` + 2 索引 + CHECK + partial unique（表内含 `source_status`、`reachable_at`、`identity_checked_at` 三列，v3 新增，默认值即可，无需回填）
   2. `create_table("evidence")` + 2 FK + 唯一约束 + 索引
   3. `create_table("answer_claims")` + 索引
   4. `add_column("knowledge_files")` ×6
-  5. `add_column("model_usage", "truth_verdict")`（可空，无回填）
-- downgrade 逆序：drop `truth_verdict` → 6 列 → 3 表（索引随表删除）；不 `DROP TYPE`（无枚举类型）、不 drop 既有列。
+  5. `add_column("messages", "truth_verdict")`（varchar(20)、可空、无回填；PG 14 加可空列只改目录）
+- downgrade 逆序：drop `messages.truth_verdict` → drop `knowledge_files` 6 列 → 3 表（索引随表删除）；不 `DROP TYPE`（无枚举类型）、不 drop 既有列。
 - 数据回填：**不做**。历史 `knowledge_files` 不自动生成来源，避免制造伪来源；`sources` 空表启动。
 - 锁与耗时：纯新增 DDL；`ADD COLUMN ... NULL` 在 PG 14 只改目录，不重写表。
 - 测试兼容：`tests/conftest.py:20-24` 的 `ALL_TABLES` 追加 `sources, evidence, answer_claims`；fixture 会话级先 `alembic downgrade base` 再 `upgrade head`（`conftest.py:27-35`），因此新迁移必须可双向执行，否则整个测试套件起不来。
@@ -281,16 +351,18 @@ def resolve_expiry(published_at, fetched_at, valid_days, valid_until, *, now) ->
 
 ### 7.1 接入位置与形状
 
-`routers/chat.py` 现状：用户消息在 `:94-97` 先提交；`get_settings` 在 `:99`；记忆注入 `:100-103`；历史拼装 `:105-111`；`gen()` 从 `:113` 开始。
+`routers/chat.py` 现状：用户消息在 `:94-97` 先提交；`get_settings` 在 `:99`；记忆注入 `:100-103`；历史拼装 `:105-111`；`gen()` 从 `:113` 开始。整个路由是 `async def`（`:40`），因此其中的同步 DB 调用会占用事件循环。
 
-v2 接入点：**`:97` 之后、`:105` 之前**（同步段完成分类与检索，避免在 `gen()` 里做 DB 查询；`gen()` 只负责发 SSE）。
+v3 接入点：**`:97` 之后、`:105` 之前**，即仍在"创建 `StreamingResponse` 之前"完成分类与检索，但：
 
 ```text
-cls      = classify(payload.content, has_user_docs=...)      # §2
-retrieval= retrieve_for_chat(db, user.id, payload.content, budget_chars=.., timeout_ms=..)  # §7.4
-verdict  = decide(cls, retrieval, strict=settings.truthfulness_strict)                      # §9
+cls      = classify(payload.content, has_user_docs=has_ready_docs(db, user.id))   # 纯内存/单次 count，见 §7.6
+retrieval= await retrieve_for_chat(user_id=user.id, query=payload.content, ...)     # §7.5/§7.7：独立会话 + 线程池 + 超时
+verdict  = decide(cls, retrieval, strict=settings.truthfulness_strict)              # §9
 system_prompt = BASE_PROMPT + memory_block + evidence_block(仅在 verdict 需要时) + truth_rules(cls)
 ```
+
+与 v2 的差别：`retrieve_for_chat` **不再接收请求会话 `db`**，只接收 `user_id`，在后台线程里自建会话（§7.7）。这样检索异常与超时都不会污染聊天落库用的会话。
 
 ### 7.2 契约：纯文本 + `[E#]`（保持 v1 结论，附理由）
 
@@ -304,7 +376,7 @@ system_prompt = BASE_PROMPT + memory_block + evidence_block(仅在 verdict 需�
 
 因此：
 - evidence / answer_claims 只能**在助手消息 flush 之后**写入，并与助手消息同一事务提交（`db.add(Message)` → `flush()` 取 `id` → `add_all(evidence)` → `commit()`）；
-- SSE `evidence` 事件**不携带 `message_id`**（此时还不存在），只给 `marker/quote/source`；`message_id` 通过 `done` 之后的 `usage` 或额外 `done.message_id` 返回（v2 选择在 `done` 里给 `message_id`，旧客户端忽略未知字段无影响）；
+- SSE `evidence` 事件**不携带 `message_id`**（此时还不存在），只给 `marker/quote/source`；`message_id` 统一在 `done` 里给出（`done.message_id`，§8；旧客户端忽略未知字段无影响）；
 - 失败且无文本 → 不落 evidence、不落 claims（避免孤儿行）；部分文本（`partial`）→ 照落，并在 `answer_claims.verifier_note='partial_stream'` 标记；
 - `GET /evidence/messages/{id}` 只对已完成回答有效，查询不存在 → 404（与越权 404 同一响应，不泄露存在性）。
 
@@ -312,7 +384,8 @@ system_prompt = BASE_PROMPT + memory_block + evidence_block(仅在 verdict 需�
 
 - 复用 `knowledge/service.search()`（`:99-125`）：本人切片、`score>=0.12`、短语加成 0.25、`limit=8`；
 - 外层追加：`score >= retrieval_min_score`（默认 0.25，比库内阈值更严）、同文件相邻切片去重（保留高分）、按 score 排序后按字符预算（默认 1200）裁剪、重新编号 `E1..En`；
-- 超时：`retrieval_timeout_ms`（默认 800ms）。实现方式：在 `run_in_threadpool` 中执行 `asyncio.wait_for`；超时后**不取消 DB 连接上的查询**（SQLAlchemy 同步会话无法安全中断），而是记录 `retrieval_timeout`、丢弃结果、按 §9 降级。这是能力边界，必须写进 README（"超时只停止等待，不能保证查询立刻中止"）。
+- 超时：`retrieval_timeout_ms`（默认 800ms），实现与释放见 §7.7（独立会话 + `statement_timeout` + `wait_for` 两层）；超时只停止等待，真正的查询中止由 PG 的 `statement_timeout` 完成，这一点必须写进 README，不允许对外声称"超时可立即取消查询"。
+- 检索入口签名（v3）：`retrieve_for_chat(*, user_id: int, query: str, budget_chars: int, timeout_ms: int) -> RetrievalResult`，**不含 `db` 参数**，从类型层面禁止把请求会话带进后台线程。
 - T1/T2 不做向量检索；`search()` 是本人全量切片扫描，文档量大时慢，见 §15。
 
 ### 7.5 证据块格式（服务端生成，不是模型生成）
@@ -327,21 +400,112 @@ system_prompt = BASE_PROMPT + memory_block + evidence_block(仅在 verdict 需�
 
 复用 `untrusted_block()`（`:128-142`）的转义与注入标记逻辑，避免证据块被文件内容"逃逸"。
 
-## 8. SSE 协议扩展与前后端兼容（依据见 §10.5）
+### 7.6 检索异常不得变成 HTTP 500（修正意见 2）
 
-事件序列：`meta`（扩展）→ `evidence`（新增，可 0/1 次）→ `delta…` → `usage`（扩展）→ `warning?` → `done`（扩展）
+问题在 v2 里是真实存在的：检索放在 `StreamingResponse` 之前，且没有异常包裹，一旦 `search()` 抛 `OperationalError`，路由直接抛 500，"回答照发"的承诺完全不成立。
 
-```json
-{"type":"evidence","verdict":"ok","count":2,"retrieval_ms":37,"date_unknown":false,
- "items":[{"marker":"E1","file_id":7,"filename":"报告.pdf","chunk_idx":3,"score":0.62,
-           "quote":"…","source":{"kind":"doc","publisher":null,"published_at":null,
-                                 "trust_level":3,"stale":false,"date_unknown":true}}]}
+v3 的三条约束：
+
+1. **所有可能失败的检索/分类代码必须在自己内部消化异常**，返回 `RetrievalResult(status=...)`，绝不向上抛：
+
+```text
+RetrievalResult:
+  status     : ok | empty | error | timeout | no_channel
+  hits       : list[EvidenceItem]        # 纯 dict/数据类，不含 ORM 实例
+  error_kind : db_error | pool_timeout | cancelled | unknown | None
+  elapsed_ms : int
 ```
 
-`done` 新增：`verdict`、`message_id`、`rejected_claims`、`claim_summary`（各类型计数）。
+2. **HTTP 层只保留与真实性无关的既有错误**（均已在 `chat.py` 现成实现，v3 不改）：
+   - 404 对话不存在（`:46-47`）
+   - 400 未知模型 / 409 模型未配置或未配 Key（`:49-62`）
+   - 402 付费确认（`:64-91`）
+   - 500 仅剩一种：**用户消息落库失败**（`:94-97` 的 `db.commit()` 抛错）——此时不能继续，也没有任何回答可发，属业务失败，保持现状语义（不是真实性降级路径）。
+3. `gen()` 内部再加一层总包裹：`try: … except Exception as exc: yield error + done`，避免"流已开始后异常"直接把连接掐断（现有代码只捕获了 `PartialStreamError/ModelNotConfigured/UpstreamError`，`:146-156`）。
+
+于是检索失败时的**实际 HTTP 行为**：
+
+```text
+HTTP 200 text/event-stream
+meta(retrieval_status="error", evidence_count=0, verdict="retrieval_failed")
+evidence(verdict="retrieval_failed", count=0, retrieval_ms=.., items=[])
+delta…（正常模型回答，无证据块）
+usage(...) → warning("资料检索失败，本次回答未经资料核对") → done(verdict="retrieval_failed", message_id=..)
+```
+
+`meta` 必须在检索**之后**发，否则没有 `retrieval_status` 可报；这不改变 §8 的事件顺序（`meta` 仍是第一个事件），只影响 `meta` 生成时刻（`gen()` 的第一句，而不是路由入口）。
+
+### 7.7 检索会话隔离、超时与连接释放（修正意见 3）
+
+v2 的隐患：若把请求会话交给后台线程，超时返回后线程仍在用同一个 `Session` 查库，而主流程随后要用它写助手消息 → 同一会话被两个线程并发使用（SQLAlchemy `Session` 非线程安全），可能报 `This session is provisioning a new connection`、事务互相干扰，或把聊天落库卡死。v3 的隔离方案：
+
+**a. 独立会话，绝不传请求会话**
+
+```text
+# 在 worker 线程内创建与销毁，主线程拿不到这个 Session
+def _worker(query, user_id, timeout_ms) -> list[dict]:
+    s = RetrievalSessionLocal()          # 独立 sessionmaker，bind 到检索专用 engine
+    try:
+        s.execute(text("SELECT set_config('statement_timeout', :v, true)"), {"v": f"{timeout_ms}ms"})
+        s.execute(text("SET TRANSACTION READ ONLY"))     # 只读，任何写入尝试直接报错
+        rows = search(s, user_id, query)                  # 复用 knowledge/service.search()
+        return [_to_plain(r) for r in rows]               # 只返回纯数据
+    finally:
+        s.close()                                          # 连接归还池
+```
+
+- `set_config(..., true)` 的 `true` = 事务级，`commit/rollback` 后自动恢复，不会污染连接池里的下一个使用者（`SET LOCAL` 不接受绑定参数，故用 `set_config`）；
+- 检索 engine 单独建：`create_engine(url, pool_size=2, max_overflow=2, pool_timeout=1, pool_pre_ping=True)`。**理由**：默认 `create_engine`（`app/db.py:8-9`，未显式设池，即 QueuePool size=5/overflow=10）若与聊天共用，突发检索会把连接抢光，聊天落库拿不到连接（`pool_timeout` 默认 30s 会长时间挂起）。独立小池 + 1 秒超时 → 池满立刻返回 `pool_timeout`，按 `retrieval_failed` 降级，而不是拖死请求。
+
+**b. 超时用"等 + 数据库兜底"，不指望取消线程**
+
+```text
+coro = run_in_threadpool(_worker, query, user_id, timeout_ms)
+try:
+    hits = await asyncio.wait_for(coro, timeout=(timeout_ms + 200) / 1000)
+except TimeoutError:
+    status = "timeout"      # 调用方立即降级，线程不取消
+```
+
+- `asyncio.wait_for` 超时**不会终止已在线程里跑的查询**（Python 无法强杀线程）；真正的终止手段是上面的 `statement_timeout`：到点由 PG 主动 abort 查询，`psycopg` 抛 `QueryCanceled`，`finally` 里的 `s.close()` 把连接还池；
+- 因此"超时"有两层语义，README 必须写清楚：**用户侧 800ms 后立即用降级路径继续回答；数据库侧查询最迟在 800ms 由 PG 取消**；两者之间可能有 0–200ms 的窗口，线程在窗口内仍持有 1 条连接；
+- 若 `wait_for` 超时后 2×timeout 仍未回收，worker 打一条 `retrieval_orphan` 日志（含 `user_id` 哈希、elapsed），便于监控连接泄漏；不重试。
+
+**c. 连接预算与释放路径**
+
+| 时刻 | 请求会话（`get_db`） | 检索会话（worker） |
+| --- | --- | --- |
+| 用户消息 commit 后（`:97`） | 无活跃事务，连接已还池 | — |
+| 检索中 | 空闲 | 1 条连接（≤2×并发，受小池限制） |
+| 检索返回/超时 | 空闲 | `close()` 归还；超时则由 `statement_timeout` 触发后归还 |
+| 流式回答中 | 只有在写助手消息、`record_usage` 时短暂持有 | — |
+| 请求结束 | `get_db` 的 `finally: db.close()`（`app/db.py:20-24`） | 已关闭 |
+
+**d. 客户端断连**：断连只会让 `gen()` 停止被消费，`retrieval` 早已返回（检索在流开始前完成）；worker 的管理与断连无关，仍按 a/b 释放。
+
+**e. 测试可验证点**：检索会话对象与请求会话对象 **`is not`** 同一实例；超时后主流程仍能正常 `commit` 助手消息（无 `PendingRollbackError`）；检索异常后 `pool.checkedout()` 归零。
+
+
+## 8. SSE 协议扩展与前后端兼容（依据见 §10）
+
+事件序列：`meta`（扩展，且必须在检索完成后生成）→ `evidence`（新增，可 0/1 次）→ `delta…` → `usage`（扩展）→ `warning?` → `done`（扩展）
+
+```json
+{"type":"evidence","verdict":"ok","count":2,"retrieval_ms":37,
+ "items":[{"marker":"E1","file_id":7,"filename":"报告.pdf","chunk_idx":3,"score":0.62,
+           "quote":"…",
+           "source":{"kind":"doc","publisher":null,"published_at":null,
+                     "trust_level":3,"source_status":"registered",
+                     "stale":false,"date_unknown":true}}]}
+```
+
+`meta` 新增：`retrieval_status`（`ok|empty|error|timeout|no_channel`）、`evidence_count`、`retrieval_ms`、`verdict`
+`done` 新增：`verdict`、`message_id`、`rejected_claims`、`claim_summary`（各 claim_type 计数，`literal_match` 单独计）
+
+`source` 里必须带 `source_status`，前端不得自行推断"已认证"（§4.6）。
 
 兼容性落地：
-- 前端有两处 SSE 解析：`frontend/lib/api.ts:507-530`（页面级，`case "done"` 不带参数）与 `:599-609`（回调级，`case "done"` 取 `evt.partial`），两处均有 `default: break` → 未知 `evidence` 事件被安全忽略，**不报错、不断流**；v2 只需给回调级加 `case "evidence"` 与 `onEvidence`，页面级可后续补 UI；
+- 前端有两处 SSE 解析：`frontend/lib/api.ts:507-530`（页面级，`case "done"` 不带参数）与 `:599-609`（回调级，`case "done"` 取 `evt.partial`），两处均有 `default: break` → 未知 `evidence` 事件被安全忽略，**不报错、不断流**；v3 只需给回调级加 `case "evidence"` 与 `onEvidence`，页面级可后续补 UI；
 - `done` 的新增字段对旧客户端是纯增量（旧代码只读 `partial`）；
 - `meta` 只加字段不加语义变更，旧客户端 `onMeta` 收到未知字段无影响（`evt as never` 强转）；
 - 事件里不含 `user_id`；`quote` 仅本人文件内容，不写 `security_events.detail`（该列 `String(255)`，`models.py:132`）。
@@ -358,33 +522,42 @@ system_prompt = BASE_PROMPT + memory_block + evidence_block(仅在 verdict 需�
 
 配置项：`truthfulness_strict: off|warn|enforce`（默认 `warn`）、`retrieval_min_score`、`evidence_budget_chars`、`retrieval_timeout_ms`、`cls_threshold`。`config.py:27` 是 `extra="ignore"` 的 pydantic-settings，新增项按现有风格加带类型默认值字段即可，未知环境变量不影响启动。
 
-### 9.2 统一矩阵（每行都写明：是否发模型 / 是否落库 / 用户是否可见 / verdict）
+### 9.2 统一矩阵（v3 重写：每条都写全"阶段 / HTTP / SSE / 落库 / verdict / 可见"）
 
-| # | 场景 | 发模型? | 落库 | 用户可见 | verdict |
-| --- | --- | --- | --- | --- | --- |
-| 1 | A/E 类，检索有命中但未注入 | 是 | evidence 不落、claims 记 `model_knowledge` | 标注「通用知识」 | `unverified` |
-| 2 | A 类，无任何命中 | 是 | claims 记 `model_knowledge` | 标注「未实时核实」 | `unverified` |
-| 3 | B 类（实时），无外部通道 | **否**（固定文案） | `model_usage.status=no_evidence`，`truth_verdict=no_retrieval_channel` | 「无法核实当前值 + 可核验方向」 | `no_retrieval_channel` |
-| 4 | C 类，指定资料缺失，strict=enforce | **否** | 同上，`truth_verdict=no_evidence` | 固定拒答文案 | `insufficient` |
-| 5 | C 类，指定资料缺失，strict=warn/off | 是 | claims `unverified` | 回答 + 「未找到你指定的资料」横幅 | `insufficient` |
-| 6 | D 类具体数值/决策 | **否** | `no_evidence` | 拒给数值 + 专业渠道 | `insufficient` |
-| 7 | D 类科普 | 是 | claims `model_knowledge` + 风险声明 | 风险声明 | `unverified` |
-| 8 | 有证据，`[E#]` 全部可解析且引文一致 | 是 | evidence + claims(`verified`) | 徽标：「引文已核对」 | `ok` |
-| 9 | 有证据，引文不足/跨句 | 是 | claims(`sourced`) | 「有来源，未充分验证」 | `sourced_unverified` |
-| 10 | `[E#]` 越界 / quote 不在切片内 | 是 | claims 降级 + `verifier_note` | 标记被删、句标注「未核实」 | `unverified` |
-| 11 | 数字/日期与 quote 不符 | 是 | claims 保留 + `number_mismatch` | 「数字未核实」+ `rejected_claims+1` | `unverified` |
-| 12 | 来源过期 / 发布日期未知（时效类） | 是 | `source.stale` / `date_unknown` | 橙色「来源已过期」/「发布日期未知」 | `sourced_unverified` 或 `unverified` |
-| 13 | 多来源互相矛盾 | 是 | claims 保留双方，`contradiction` | 必须显示「来源存在矛盾」 | `unverified` |
-| 14 | 检索 DB 异常 | 是（无证据） | `truth_verdict=retrieval_failed` | 顶部提示「资料检索失败」 | `retrieval_failed` |
-| 15 | 检索超时 | 是（无证据） | `retrieval_timeout` | 「资料检索超时」 | `retrieval_timeout` |
-| 16 | verifier 自身异常 | 是 | 整答 `unverified`，`verifier_error` | 「未完成核实」 | `unverified` |
-| 17 | 客户端断连 / 上游断流（现有 partial 语义） | — | 有文本则落，claims 标 `partial_stream` | 现有 warning 文案不变 | `unverified` |
+约定：
+- "阶段"= 异常或分支发生在 **P（pre-stream，检索与分类）** 还是 **S（streaming，已发首个事件之后）**；
+- "落库"只列**新增或改变的写入**；助手消息一律"有文本才写"（沿用 `chat.py:168-172`）；
+- 任何一行的 HTTP 都不得因真实性链路变成 500（唯一例外见 §7.6 第 2 条：用户消息落库失败）；
+- 拒答路径（不调模型）**不写 `model_usage`**（§4.5），只写助手消息 + `answer_claims` + `security_events`。
 
-### 9.3 三条铁律
+| # | 场景 | 阶段 | HTTP | SSE 事件 | 落库 | verdict |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | A 类，无命中 | P | 200 | `meta(retrieval_status=empty)` → `evidence(count=0)` → delta → usage → done | claims 全 `model_knowledge`；`messages.truth_verdict=unverified` | `unverified` |
+| 2 | A 类，有命中但未注入（预算/阈值裁剪至 0） | P | 200 | 同上，`evidence.count=0` | 同上 | `unverified` |
+| 3 | B 类实时，无外部通道 | P | 200 | `meta(retrieval_status=no_channel)` → `evidence(verdict=no_retrieval_channel, count=0)` → delta（固定文案）→ done | 助手消息 + claims(`unanswerable`) + `security_events=truthfulness_refusal`；**无 model_usage** | `no_retrieval_channel` |
+| 4 | C 类，资料缺失，strict=enforce | P | 200 | 同 #3 结构，文案为固定拒答 | 同上 | `insufficient` |
+| 5 | C 类，资料缺失，strict=warn/off | P | 200 | `evidence(count=0)` → delta（模型回答）→ warning（未找到指定资料）→ done | claims(`unverified`，note=`user_docs_missing`) | `insufficient` |
+| 6 | D 类具体数值/决策 | P | 200 | 同 #3 | 同 #3 | `insufficient` |
+| 7 | D 类科普 | P | 200 | `evidence(count=0)` → delta → usage → done | claims(`model_knowledge` + risk note) | `unverified` |
+| 8 | 有证据，标记齐全、字面核对通过 | P→S | 200 | `evidence(verdict=ok)` → delta → usage → done | evidence 行 + claims(`literal_match`)；`messages.truth_verdict=ok` | `ok` |
+| 9 | 有证据，字面核对不通过（跨句/概括） | P→S | 200 | `evidence(verdict=sourced_unverified)` → delta → done | claims(`sourced`) | `sourced_unverified` |
+| 10 | `[E#]` 越界 / quote 不在切片内 | S | 200 | delta 已发 → usage → warning → done | claims 降级(`unverified`, note=`cite_not_found`/`quote_mismatch`)；越界 marker 不写 evidence | `unverified` |
+| 11 | 数字/日期与 quote 不符 | S | 200 | 同上 + `done.rejected_claims>=1` | claims 保留原句，note=`number_mismatch` | `unverified` |
+| 12 | 来源过期 / 发布日期未知 | P | 200 | `evidence.source.stale=true` / `date_unknown=true` → delta → done | `evidence` 行照写；claims(`sourced`) | `sourced_unverified` |
+| 13 | 多来源互相矛盾 | S | 200 | delta → warning（"来源存在矛盾"）→ done | claims 双方保留，note=`contradiction` | `unverified` |
+| 14 | 检索 DB 异常 | P | **200（不是 500）** | `meta(retrieval_status=error)` → `evidence(verdict=retrieval_failed, count=0)` → delta → usage → warning → done | claims(`unverified`, note=`retrieval_failed`)；log `retrieval_error` | `retrieval_failed` |
+| 15 | 检索超时（800ms） | P | **200** | 同 #14，`retrieval_status=timeout` | 同上，note=`retrieval_timeout` | `retrieval_timeout` |
+| 16 | 连接池耗尽（`pool_timeout`） | P | **200** | 同 #14，`retrieval_status=error`、`error_kind=pool_timeout` | 同上 | `retrieval_failed` |
+| 17 | verifier 自身异常 | S | 200 | delta → usage → warning → done | claims 全 `unverified`，note=`verifier_error`；log 含 trace id | `unverified` |
+| 18 | 用户消息落库失败 | P | **500**（唯一例外） | 无 SSE | 无 | — |
+| 19 | 客户端断连 / 上游断流（现有 partial 语义） | S | 200（已建立） | 现有 `partial` + `warning` 不变 | 有文本则写助手消息 + claims(`unverified`, note=`partial_stream`) | `unverified` |
 
-1. **不得静默**：任何降级至少在 `done.verdict` + `warning` 文案 + 前端徽标 中出现，且必须落库可回查；`off` 档也不允许"既不标注也不记录"。
-2. **不阻断可用性**：真实性链路异常不改 HTTP 状态、不断流（除 #17 沿用现有流式语义）；回答照发，只改 verdict。
-3. **失败即降级不重生成**：校验失败只降级标注，不二次调用模型（避免费用、延迟与内容漂移）；`enforce` 也只在 §9.1 的两类前置拒答，不对已生成内容删句。
+### 9.3 三条铁律（与矩阵逐条对应）
+
+1. **不得静默**：第 1–19 行任一情形，用户在 SSE 里都能看到一个明确信号（`evidence` 事件的 verdict 或 `warning` 文案或 `done.verdict`），且都能在 `messages.truth_verdict` / `answer_claims` 回查；`off` 档也不允许"既不标注也不记录"。
+2. **不阻断可用性**：除 #18（业务写失败），任何真实性链路异常都不改 HTTP 状态、不断流；回答照发，只改 verdict。
+3. **失败即降级不重生成**：校验失败只降级标注，不二次调用模型；`enforce` 只作用于 #4/#6 两类前置拒答，不对已生成内容删句。
+
 
 ## 10. 当前代码核对依据（修正意见 8，逐项）
 
@@ -393,7 +566,10 @@ system_prompt = BASE_PROMPT + memory_block + evidence_block(仅在 verdict 需�
 | 主键/外键类型 | `messages.id`、`knowledge_files.id` 均为 `Integer` 主键（`models.py:52,237`）；`knowledge_chunks.file_id` 用 `ForeignKey(..., ondelete="CASCADE")`（`:271-273`） | `evidence.message_id/file_id` 用 `sa.Integer`，`ON DELETE CASCADE`（随消息/文件删除）；`sources.file_id` 改 `SET NULL` 保留 URL 登记 |
 | 迁移链 | 7 个版本，head `f8a3d1c2b5e7`，其 `down_revision='d7e2a1b9c4f3'` | 新 revision 的 `down_revision` 只能是 `f8a3d1c2b5e7`；若并行分支另建 head 会形成多头，本分支不改 phase9 |
 | 消息落库时机 | 用户消息 `:94-97` 立刻 commit；助手消息 `:168-172` 在流结束且 `text` 非空时才写；失败无文本直接 return `:161-166` | evidence 必须与助手消息同事务、flush 后写；SSE 里不带 `message_id`，改在 `done` 给 |
-| `model_usage.status` 宽度 | `String(16)`（`models.py:155`），现有取值 `ok/partial/failed` | v1 的 `insufficient_evidence`(21) 会溢出 → 改 `no_evidence`(11) + 新增 `truth_verdict varchar(20)` |
+| `model_usage.status` 宽度 | `String(16)`（`models.py:155`），现有取值 `ok/partial/failed` | 不新增取值；verdict 改落 `messages.truth_verdict varchar(20)`（§4.5） |
+| 路由是 async 且做同步 DB | `chat.py:40` `async def`，`:41-45`、`:94-97` 直接在事件循环里调 `db.execute/commit` | 检索必须放 `run_in_threadpool`（`knowledge.py:180` 已有先例），否则 800ms 检索会卡住整个 loop |
+| 会话工厂与连接池 | `app/db.py:8` `create_engine(settings.database_url, pool_pre_ping=True, future=True)`（未显式设池 → QueuePool 默认 size 5 / overflow 10 / timeout 30s）；`SessionLocal` 同文件；`get_db` 每请求新建并 `finally: close()`（`:20-24`） | 检索用**独立 engine + 小池**（§7.7），避免抢光默认池；`pool_timeout=1` 让池满快速失败 |
+| 用量落库自带 commit | `llm/service.py:122-155`：`record_usage` 内部 `db.add` + `db.commit` + `refresh` | 拒答路径不调用它 → 不产生伪造的调用记录；verdict 与它解耦 |
 | `security_events.detail` | `String(255)`（`:132`） | 审计只写分类与计数，不写问题原文，避免截断与内容外泄 |
 | SSE 前端解析 | `api.ts:507-530`、`:599-609` 两处 switch，均有 `default: break` | 新增 `evidence` 事件对旧客户端安全；只需回调级加 handler |
 | 检索实现 | `service.search()` `:99-125`，阈值 0.12、`limit=8`、短语 +0.25、本人切片全量扫描 | 外层加严阈值与预算；性能风险见 §15 |
@@ -426,6 +602,8 @@ TruthOutcome: verdict / evidence[] / claims[] / notices[] / usage_status / truth
 
 禁止事项：任何域自行拼接 evidence 文本、自行判定"有无来源"、自行决定是否标注。所有域只能调用 `evaluate()` 并使用其返回的 `notices`。
 
+注意：`evaluate()` 的 `db` 是**当前请求会话**，且必须在同一线程内顺序调用（回答已生成、流式末尾执行），不得放进 `run_in_threadpool`——这与检索走独立会话（§7.7）是两套规则，不能混用。
+
 ### 11.3 17 域与语音/视频如何复用（明确标注"未实现"）
 
 - **17 域**：每域在生成回答后调用同一 `evaluate()`；域特有的"必须可追溯的数字"（热量、心率区间、净值、开奖号、赔率）通过 `domain_rules` 声明式配置（哪些字段必须命中 quote 的数字），不写域内代码分支。T4 才逐域实现，本轮不写。
@@ -444,63 +622,74 @@ TruthOutcome: verdict / evidence[] / claims[] / notices[] / usage_status / truth
 
 现状基线：仓库自带证据 `evidence/pytest-190905.txt` 为 `106 passed`；本轮未跑测试，不声称任何通过数。
 
-### 13.1 单元（新增约 46 项）
+### 13.1 单元（新增 53 项，逐条编号）
 
-- 分类 `T-UNIT-CLS-01…10`：§2.3 的 10 条负样本，逐条断言 `label` 与 `hard_refuse`
-- 分类补充 `T-UNIT-CLS-11…14`：阈值弃权（score<0.45 必须 general）、enforce 不升级 general、有文档时 C 类不 hard_refuse、生成性优先覆盖时效
+- 分类正样本 `T-UNIT-CLS-01…08`：§2.3 正样本表 8 条，逐条断言 `label` 与 `hard_refuse`（含"总结我上传的报告""翻译我的附件""根据我的账单分析"必须为 `user_docs`）
+- 分类负样本 `T-UNIT-CLS-09…18`：§2.3 负样本表 10 条，断言**不是** `user_docs` 且 `hard_refuse=False`（含"把这段话翻译成英文""帮我写一份周报模板"）
+- 分类边界 `T-UNIT-CLS-19…21`：`cls_threshold` 以下必须 general、enforce 不升级 general、有文档时 C 类不 hard_refuse
 - 过期 `T-UNIT-TIME-01…06`：四种优先级、UTC 比较、`valid_days`+`valid_until` 互斥报错、`published_at` 缺失→`date_unknown`、PATCH 后 `expires_at` 重算
 - 契约 `T-UNIT-CON-01…05`：`[E#]` 解析、越界、重复标记、句子切分、无标记事实句降级
-- 校验 `T-UNIT-VER-01…08`：quote 子串、相似度 0.85 边界、数字千分位/中文数字归一化、单位不符、日期不符、只能降级不能升级、模型自带 quote 被丢弃、verifier 抛错→整答 unverified
-- 来源 `T-UNIT-SRC-01…05`：`owner_key` 生成、同 owner 同 URL 唯一冲突、不同 owner 同 URL 允许、public 不可写（服务层拒绝）、trust_level CHECK
+- 校验 `T-UNIT-VER-01…09`：quote 子串、相似度 0.85 边界、数字千分位/中文数字归一化、单位不符、日期不符、只能降级不能升级、模型自带 quote 被丢弃、verifier 抛错→整答 unverified、**claim_type 取值集合不含 `verified`（只允许 `literal_match`）**
+- 来源 `T-UNIT-SRC-01…07`：`owner_key` 生成、同 owner 同 URL 唯一冲突、不同 owner 同 URL 允许、public 不可写、`trust_level` CHECK、**`source_status` 默认 `registered` 且 CHECK 限制三值**、**`identity_verified` 未经验证流程不得写入（服务层拒绝）**
+- 检索包装 `T-UNIT-RET-01…05`：`RetrievalResult` 四种 status、纯数据返回（不含 ORM 实例）、预算裁剪后重新编号、同文件切片去重、异常一律转为 `status=error` 不抛
 
-### 13.2 集成（新增 18 项，逐条编号）
+### 13.2 集成（新增 25 项，逐条编号）
 
 | ID | 场景 | 关键断言 |
 | --- | --- | --- |
 | T-INT-01 | 上传→提问→有命中 | SSE 顺序 `meta→evidence→delta…→done`；`done.verdict=ok`；DB 有 evidence 且 `message_id` 等于落库助手消息 |
 | T-INT-02 | 空检索 + A 类普通知识 | **stub POST 次数 = 1**（不短路）；`done.verdict=unverified`；claims 全为 `model_knowledge`；无 evidence 行 |
-| T-INT-03 | 空检索 + C 类 + enforce | **stub POST 次数 = 0**；固定拒答文案；`model_usage.status=no_evidence`、`truth_verdict=insufficient`；无 model_post |
-| T-INT-04 | 空检索 + B 类实时 | POST=0；文案含"无法核实"；**响应中不含任何数字型"当前值"**；无伪造 URL |
-| T-INT-05 | 检索超时（monkeypatch sleep 1.2s，timeout=800ms） | 流不中断；`verdict=retrieval_timeout`；`warning` 出现；耗时 < 2s |
-| T-INT-06 | 检索抛 DB 异常 | 流不中断；`verdict=retrieval_failed`；回答照发 |
+| T-INT-03 | 空检索 + C 类 + enforce | **stub POST 次数 = 0**；固定拒答文案；**无 model_usage 行**；`messages.truth_verdict=insufficient` |
+| T-INT-04 | 空检索 + B 类实时 | POST=0；文案含"无法核实"；响应中不含任何数字型"当前值"；无伪造 URL |
+| T-INT-05 | 检索超时（monkeypatch sleep 1.2s，timeout=800ms） | HTTP 200；`verdict=retrieval_timeout`；`warning` 出现；总耗时 < 2s；助手消息仍落库且 commit 成功 |
+| T-INT-06 | 检索抛 DB 异常 | **HTTP 200（回归 v2 的 500 缺陷）**；`meta.retrieval_status=error`；`verdict=retrieval_failed`；回答照发；`pool.checkedout()==0` |
 | T-INT-07 | 模型乱标引用（返回 `[E9]` 与自造 quote） | 标记被删、自造 quote 不落库；句降级 `unverified`；`rejected_claims>=1` |
-| T-INT-08 | 数字错误（quote 是 12%，回答写 21%） | `verifier_note=number_mismatch`；保留原句；`rejected_claims=1`；前端文案"数字未核实" |
+| T-INT-08 | 数字错误（quote 是 12%，回答写 21%） | `verifier_note=number_mismatch`；保留原句；`rejected_claims=1`；文案"数字未核实" |
 | T-INT-09 | 来源过期（`valid_until` 昨天） | `source.stale=true`；`verdict=sourced_unverified`；橙色标注字段存在 |
 | T-INT-10 | 来源冲突（两切片数字互斥） | 必须出现矛盾提示；`verifier_note=contradiction`；不静默择一 |
-| T-INT-11 | 断流（stub 发半截后关闭） | 沿用现有 partial 语义：`done.partial=true`、`warning` 存在、不重试、不切换；claims 标 `partial_stream` |
-| T-INT-12 | 多租户越权：A 用户读 B 的 message evidence | 404（与不存在同响应）；A 的 sources 列表不含 B 的 private 行 |
+| T-INT-11 | 断流（stub 发半截后关闭） | 沿用 partial 语义：`done.partial=true`、`warning` 存在、不重试、不切换；claims 标 `partial_stream` |
+| T-INT-12 | 多租户越权：A 读 B 的 message evidence | 404（与不存在同响应）；A 的 sources 列表不含 B 的 private 行 |
+| **T-INT-13** | **"总结我上传的报告"（有文档）** | 分类=`user_docs`；stub system prompt 含 `EVIDENCE_BEGIN`；claims 引用了本人文件；`verdict` ∈ {ok, sourced_unverified} |
+| **T-INT-14** | **"翻译我的附件"（有文档）** | 分类=`user_docs`（**不是 creative**）；注入证据；回答带 `[E#]` 或明确说明"附件中未包含" |
+| **T-INT-15** | **"根据我的账单分析这个月"（无文档，enforce）** | 分类=`user_docs`；POST=0；拒答文案含"没查到你指定的资料"；不产生虚假分析 |
+| **T-INT-16** | **A 类 + 无文档 + 用户仍希望解释概念** | 不拒答（POST=1）；文案明确"未做实时核实"；`hard_refuse=False` |
+| **T-INT-17** | **检索会话隔离** | monkeypatch `retrieval` 记录 `id(session)`；断言 `retrieval_session is not request_session`；检索后请求会话仍可 `commit` 助手消息，无 `PendingRollbackError` |
+| **T-INT-18** | **池耗尽** | 把检索专用池占满（size=2）后触发检索：`verdict=retrieval_failed`、`error_kind=pool_timeout`、HTTP 200、耗时不 > 1.5s |
 | T-SEC-01 | 跨用户同 URL 登记 | 两行独立、不冲突；A 的 evidence 不指向 B 的 source |
 | T-SEC-02 | public 来源 PATCH/DELETE | 403；DB 未变 |
 | T-SEC-03 | 证据块注入（文档内含 `<<<EVIDENCE_END>>>`） | 转义生效；system prompt 不出现第二个结束标记 |
-| T-MIG-01 | `upgrade head` | 3 表 + 7 列（6 + truth_verdict）存在；索引/约束存在 |
+| **T-SEC-04** | **来源登记展示** | `source_status` 默认 `registered`；API 与前端文案不含"已认证/官方认证/可信来源"字样（字符串断言） |
+| T-MIG-01 | `upgrade head` | 3 表 + 7 列（`knowledge_files` 6 + `messages.truth_verdict`）存在；索引/约束存在 |
 | T-MIG-02 | `downgrade base` → `upgrade head` | 无残留、无报错（fixture 本身跑这条） |
-| T-MIG-03 | 旧数据兼容 | 升级前已存在的 `knowledge_files` 行读取正常，`source` 兜底为 `doc/3/date_unknown` |
+| T-MIG-03 | 旧数据兼容 | 升级前已存在的 `knowledge_files` 行读取正常，`source` 兜底为 `doc/3/date_unknown`；旧 messages 的 `truth_verdict` 为 NULL 不报错 |
 
 ### 13.3 17 域验收模板（T4 起逐域执行，本轮不执行）
 
-每域固定 3 条：有来源→带引用且 `verified`；无来源→按 §1.1 分层行为；数字型域→答案数字必须能在 quote 中找到，否则 `downgraded`。
+每域固定 3 条：有来源→带引用且 `literal_match`；无来源→按 §1.1 分层行为；数字型域→答案数字必须能在 quote 中找到，否则 `downgraded`。
 
 ## 14. 实施时的文件改动清单（当前均未改动）
 
 新增：`backend/app/truthfulness/{__init__,policy,sources,retrieval,contract,verifier,store}.py`；`backend/migrations/versions/a1c9e7f20b31_phase9_truthfulness_t1.py`；`backend/tests/test_phase9_truthfulness_unit.py`；`backend/tests/test_phase9_truthfulness_chat.py`；`backend/tests/test_phase9_truthfulness_migration.py`；`frontend/components/SourcesPanel.tsx`
-修改：`app/models.py`、`app/routers/chat.py`、`app/routers/knowledge.py`、`app/config.py`、`tests/conftest.py`、`frontend/lib/api.ts`、`frontend/app/page.tsx`、`README.md`
+修改：`app/models.py`（3 表 + `knowledge_files` 6 列 + `messages.truth_verdict`）、`app/db.py`（新增检索专用 engine/session 工厂，不动原 `engine`）、`app/routers/chat.py`、`app/routers/knowledge.py`、`app/config.py`、`tests/conftest.py`、`frontend/lib/api.ts`、`frontend/app/page.tsx`、`README.md`
 
 ## 15. 风险与待解决项
 
 风险（按严重度）：
 
 1. **分类误判仍有残余**：规则 + 阈值只能降低误拒率，不能消除；靠 §2.2 弃权策略把"误拒"压到只剩 C/D 两类，但 D 类领域词表需要人工维护。
-2. **`verified` 措辞可能被误读**：字面一致 ≠ 事实为真；已在 §3.1 规定 UI/API 文案，但需要产品确认字眼（建议用「引文已核对」而不是「已验证」）。
+2. **`literal_match` 仍可能被读成"已证实"**：命名已收窄，但前端文案必须逐字使用 §3.2 的「引文与原文一致（未判断语义是否支持）」，改文案等于改语义，需产品确认。
 3. **免费模型标记合规率**：漏标会导致"无依据句"只能整体降级为 `unverified`，用户观感是"每条都未核实"，需要前端分层展示而非一律红标。
-4. **`search()` 全量扫描**：文档多时 P95 会逼近 800ms 超时，超时只停等待不能中断查询，可能出现连接占用；T2 后需评估 pgvector 或倒排。
+4. **`search()` 全量扫描**：文档多时 P95 会逼近 800ms 超时；数据库侧取消依赖 `statement_timeout`，正常能中止，但**线程 alive 与连接归还之间仍有 0–200ms 窗口**，高并发下会短暂多占连接（§7.7b）；T2 后需评估 pgvector 或倒排。
 5. **公共来源无审核流程**：字段已预留但无写入端点；一旦开放必须有审核与下架机制，否则会把"错误来源"变成"系统背书"。
-6. **`truth_verdict` 新列**：统计页/导出若按固定列名渲染需同步；纯新增可空列风险低但需在实施时回归一次报表页。
-7. **新增首包延迟**：检索同步发生在流开始前，最坏 +800ms；需要实测 P95 并考虑"先 meta 后检索"的优化（会改变 SSE 顺序，暂不做）。
+6. **`messages.truth_verdict` 新列**：读消息的既有接口若显式列字段需同步；纯新增可空列风险低，实施时回归一次历史会话读取。
+7. **新增首包延迟**：检索发生在流开始前，最坏 +800ms（且 `meta` 必须等检索完成才能带 `retrieval_status`）；这是 §7.6 与 §8 的取舍，若要"先 meta 后检索"必须改协议，本轮不做。
 8. **部分文本 + 证据**：断流时 answer 与 evidence 可能不完整，`partial_stream` 只是标记，不保证一致性。
+9. **双池并发预算**：检索独立池 size 2 + 主池未改；并发聊天 >2 时检索会排队并可能 `pool_timeout`，表现为"检索一直失败但回答正常"。需要监控 `retrieval_pool_timeout` 计数，必要时提高检索池而不是动主池。
+10. **`source_status` 的上限**：T1/T2 永远只会出现 `registered`，意味着 UI 上所有来源都是"未核验"。这是**诚实的现状**，但可能被用户理解为"功能没做完"；需要在文档与界面里说明这是能力边界，不是缺陷掩盖。
 
 待产品/审查拍板（3 项，其余已按本文决定并可被否决）：
 
-1. `verified` 的用户可见措辞（「引文已核对」vs「有来源」）。
+1. `literal_match` / `sourced` 的用户可见措辞（§3.2 表格为建议值）。
 2. 默认 strict 档位是否为 `warn`（本文取 `warn`；`enforce` 会让空库新用户体验更硬）。
 3. 公共来源是否在 T2 之后立刻开放写入端点（本文建议延后到有审核流程时）。
 
@@ -508,4 +697,4 @@ TruthOutcome: verdict / evidence[] / claims[] / notices[] / usage_status / truth
 
 - 不改任何业务代码、测试、配置、`.env`、前端；不建库、不跑迁移、不跑 pytest（本轮）
 - 不合并、不部署、不重启、不发起真实模型请求或付费调用
-- 不含 17 域实现、语音/视频接入、外部实时检索实现、语义蕴含校验（T3+）
+- 不含 17 域实现、语音/视频接入、外部实时检索实现（含 `reachable`/`identity_verified` 的产出能力）、语义蕴含校验（T3+）
