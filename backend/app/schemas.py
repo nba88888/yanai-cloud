@@ -151,3 +151,32 @@ class PreferenceIn(BaseModel):
     blur: int | None = Field(default=None, ge=0, le=100)
     transparency: int | None = Field(default=None, ge=0, le=100)
     sidebar_collapsed: bool | None = None
+
+
+class DeviceRegisterIn(BaseModel):
+    """设备端用配对码换取设备令牌。"""
+
+    code: str = Field(min_length=4, max_length=16)
+    name: str = Field(min_length=1, max_length=120)
+    platform: str | None = Field(default=None, max_length=32)
+    agent_version: str | None = Field(default=None, max_length=32)
+    capabilities: list[str] = Field(default_factory=list, max_length=32)
+
+
+class DeviceTaskIn(BaseModel):
+    kind: str = Field(min_length=1, max_length=24)
+    title: str = Field(default="", max_length=200)
+    payload: dict = Field(default_factory=dict)
+
+
+class DeviceTaskResultIn(BaseModel):
+    """设备端回传执行结果。"""
+
+    status: str = Field(pattern="^(succeeded|failed)$")
+    result: str | None = Field(default=None, max_length=100000)
+    error: str | None = Field(default=None, max_length=2000)
+    exit_code: int | None = None
+
+
+class DeviceApproveIn(BaseModel):
+    note: str | None = Field(default=None, max_length=255)

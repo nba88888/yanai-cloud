@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import KnowledgeBase from "@/components/KnowledgeBase";
 import MemoryCenter from "@/components/MemoryCenter";
+import DeviceCenter from "@/components/DeviceCenter";
 import {
   ApiError, api, streamChat, type PaymentRequired, type Preferences, type PreferencePatch,
   type ThemeId, type WallpaperId, type Conversation, type Message, type ModelCatalog,
@@ -895,31 +896,7 @@ export default function Home() {
           )}
 
           {view === "windows" && (
-            <div className="page">
-              <div className="pageHead">
-                <div className="pageTitle">
-                  <h1>Windows 电脑助手</h1>
-                  <p>云端工作台与桌面端之间需要一条受控的通道（配对、指令队列、执行回执）。本版本尚未实现，页面不做假开关。</p>
-                </div>
-                <span className="pageTag">未接入 · 如实标注</span>
-              </div>
-              <div className="placeholderCard">
-                <b><Monitor size={15} /> 桌面通道未实现</b>
-                <span className="statusPill">当前版本不可用</span>
-                <p>
-                  云端后端没有桌面配对表、指令队列表与执行回执接口，因此没有任何“远程操作电脑”的可用能力。
-                  桌面端 V1.5（PySide6）是独立项目，不在此仓库，也不受本页面控制。
-                </p>
-                <ul>
-                  <li>未实现：设备配对码、指令下发、执行回执、权限白名单</li>
-                  <li>已有：网页端的登录设备管理（查看与远程退出会话），可在设置中心使用</li>
-                  <li>不做：伪造“已连接我的电脑”状态，或模拟执行结果</li>
-                </ul>
-              </div>
-              <button className="secondaryButton" style={{ maxWidth: 220 }} onClick={() => openSettings("devices")}>
-                <Smartphone size={14} /> 打开登录设备管理
-              </button>
-            </div>
+            <DeviceCenter open onAuthError={handleAuthError} onToast={(text) => setNotice(text)} />
           )}
 
           {view === "stats" && (

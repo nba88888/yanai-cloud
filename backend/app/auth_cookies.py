@@ -45,7 +45,9 @@ class CSRFMiddleware(BaseHTTPMiddleware):
 
     async def dispatch(self, request: Request, call_next):
         if request.method in _UNSAFE and request.url.path.startswith("/api/v1"):
-            if request.url.path not in _CSRF_EXEMPT:
+            # 设备端接口用设备 Bearer 令牌认证，不依赖用户 Cookie，因此不适用 CSRF 双提交
+            is_agent_api = request.url.path.startswith("/api/v1/agent/")
+            if request.url.path not in _CSRF_EXEMPT and not is_agent_api:
                 cookie = request.cookies.get(CSRF_COOKIE)
                 header = request.headers.get(CSRF_HEADER)
                 if not cookie or not header or not secrets.compare_digest(cookie, header):

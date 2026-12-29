@@ -277,6 +277,77 @@ class KnowledgeChunk(Base):
     tokens: Mapped[str] = mapped_column(Text, nullable=False, default="")
 
 
+class DevicePairCode(Base):
+    """桌面设备配对码：只存 SHA-256，10 分钟过期，一次性。"""
+
+    __tablename__ = "device_pair_codes"
+    __table_args__ = (
+        Index("ix_device_pair_codes_user_created", "user_id", "created_at"),
+        Index("ux_device_pair_codes_hash", "code_hash", unique=True),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    code_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class DeviceAgent(Base):
+    """已配对的桌面设备。设备令牌只存 SHA-256，仅注册时返回一次明文。"""
+
+    __tablename__ = "device_agents"
+    __table_args__ = (
+        Index("ix_device_agents_user", "user_id", "revoked_at"),
+        Index("ux_device_agents_token", "token_hash", unique=True),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    platform: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    agent_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    capabilities: Mapped[str] = mapped_column(Text, nullable=False, default="[]")  # JSON 数组
+    token_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class DeviceTask(Base):
+    """下发到桌面设备的指令。写类指令必须先经用户审批才进入队列。"""
+
+    __tablename__ = "device_tasks"
+    __table_args__ = (
+        Index("ix_device_tasks_user_created", "user_id", "created_at"),
+        Index("ix_device_tasks_device_status", "device_id", "status"),
+        Index("ux_device_tasks_uid", "task_uid", unique=True),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    task_uid: Mapped[str] = mapped_column(String(32), nullable=False)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    device_id: Mapped[int] = mapped_column(
+        ForeignKey("device_agents.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    kind: Mapped[str] = mapped_column(String(24), nullable=False)
+    title: Mapped[str] = mapped_column(String(200), nullable=False, default="")
+    payload: Mapped[str] = mapped_column(Text, nullable=False, default="{}")  # JSON
+    risk: Mapped[str] = mapped_column(String(8), nullable=False, default="read")  # read / write
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="queued")
+    # pending_approval / queued / running / succeeded / failed / canceled / rejected
+    result: Mapped[str | None] = mapped_column(Text, nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    exit_code: Mapped[int | None] = mapped_column(nullable=True)
+    approval_note: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    queued_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class UserPreference(Base):
     """界面主题与壁纸设置：跨设备保存（服务端为准）。"""
 

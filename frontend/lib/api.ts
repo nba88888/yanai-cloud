@@ -160,6 +160,58 @@ export class ApiError extends Error {
   }
 }
 
+
+// ---- 第八阶段：设备任务中心 ----
+export type DeviceKind = {
+  kind: string;
+  label: string;
+  risk: "read" | "write";
+  required: string[];
+  desc: string;
+  needs_approval: boolean;
+};
+export type Device = {
+  id: number;
+  name: string;
+  platform: string | null;
+  agent_version: string | null;
+  capabilities: string[];
+  online: boolean;
+  revoked: boolean;
+  last_seen_at: string | null;
+  created_at: string;
+  pending_approval: number;
+};
+export type DeviceList = {
+  devices: Device[];
+  kinds: DeviceKind[];
+  online_window_s: number;
+  pair_code_ttl_minutes: number;
+  note: string;
+};
+export type PairCode = { code: string; expires_at: string; ttl_minutes: number; note: string };
+export type DeviceTask = {
+  task_uid: string;
+  device_id: number;
+  kind: string;
+  kind_label: string;
+  title: string;
+  payload: Record<string, unknown>;
+  risk: "read" | "write";
+  status: string;
+  status_label: string;
+  needs_approval: boolean;
+  result: string | null;
+  error: string | null;
+  exit_code: number | null;
+  approval_note: string | null;
+  created_at: string;
+  approved_at: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+};
+export type DeviceTaskList = { tasks: DeviceTask[]; statuses: Record<string, string> };
+
 // ---- CSRF 双提交：token 在非 HttpOnly cookie 里，写请求必须回填到请求头 ----
 export function csrfToken(): string {
   if (typeof document === "undefined") return "";
@@ -320,6 +372,25 @@ export const api = {
   },
   deleteWallpaper: () => request<Preferences>("/api/v1/preferences/wallpaper", { method: "DELETE" }),
   wallpaperUrl: () => `${BASE}/api/v1/preferences/wallpaper`,
+  listDevices: () => request<DeviceList>("/api/v1/devices"),
+  createPairCode: () => request<PairCode>("/api/v1/devices/pair-code", { method: "POST" }),
+  revokeDevice: (id: number) => request<{ device_id: number; revoked: boolean }>(`/api/v1/devices/${id}`, { method: "DELETE" }),
+  listDeviceTasks: (params: { deviceId?: number; status?: string; limit?: number } = {}) => {
+    const qs = new URLSearchParams();
+    if (params.deviceId) qs.set("device_id", String(params.deviceId));
+    if (params.status) qs.set("status", params.status);
+    if (params.limit) qs.set("limit", String(params.limit));
+    const tail = qs.toString();
+    return request<DeviceTaskList>(`/api/v1/devices/tasks${tail ? `?${tail}` : ""}`);
+  },
+  submitDeviceTask: (deviceId: number, body: { kind: string; title?: string; payload: Record<string, unknown> }) =>
+    request<DeviceTask>(`/api/v1/devices/${deviceId}/tasks`, { method: "POST", body: JSON.stringify(body) }),
+  approveDeviceTask: (uid: string, note?: string) =>
+    request<DeviceTask>(`/api/v1/devices/tasks/${uid}/approve`, { method: "POST", body: JSON.stringify({ note: note ?? null }) }),
+  rejectDeviceTask: (uid: string, note?: string) =>
+    request<DeviceTask>(`/api/v1/devices/tasks/${uid}/reject`, { method: "POST", body: JSON.stringify({ note: note ?? null }) }),
+  cancelDeviceTask: (uid: string) =>
+    request<DeviceTask>(`/api/v1/devices/tasks/${uid}/cancel`, { method: "POST" }),
   listModels: () => request<ModelCatalog>("/api/v1/models"),
   usageSummary: () => request<UsageSummary>("/api/v1/usage/summary"),
   dbHealth: () => request<{ ok: boolean; tables: Record<string, number> | null; error: string | null }>(

@@ -148,4 +148,4 @@ def test_cors_restricted_origin(client):
 
 def test_health_endpoints(client):
     assert client.get("/health").json()["ok"] is True
-    assert client.get("/api/v1").json()["stage"] == "phase7-pro-workspace"
+    assert client.get("/api/v1").json()["stage"] == "phase8-device-center"
