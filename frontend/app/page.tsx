@@ -5,6 +5,7 @@ import {
   BrainCircuit, ChevronDown, FolderOpen, History, Loader2, LogOut, Monitor, Paperclip, Plus,
   Send, Settings2, ShieldCheck, Smartphone, Sparkles, Trash2, Bot, KeyRound, X, Cpu, Activity,
 } from "lucide-react";
+import KnowledgeBase from "@/components/KnowledgeBase";
 import MemoryCenter from "@/components/MemoryCenter";
 import {
   ApiError, api, streamChat, type PaymentRequired,
@@ -48,6 +49,7 @@ export default function Home() {
   const [streamModel, setStreamModel] = useState<string | null>(null);
   const [usage, setUsage] = useState<UsageSummary | null>(null);
   const [memoryOpen, setMemoryOpen] = useState(false);
+  const [kbOpen, setKbOpen] = useState(false);
   const [paidAsk, setPaidAsk] = useState<PaymentRequired | null>(null);
   const paidResolver = useRef<((ok: boolean) => void) | null>(null);
 
@@ -454,7 +456,11 @@ export default function Home() {
         </div>
         <div className="sideLabel">工作空间</div>
         <div className="sideItem"><Sparkles size={16} /><span>AI 助手</span></div>
-        <div className="sideItem"><FolderOpen size={16} /><span>文件与知识库</span></div>
+        <div className={`sideItem ${kbOpen ? "active" : ""}`} role="button" tabIndex={0}
+             onClick={() => setKbOpen(true)}
+             onKeyDown={(e) => { if (e.key === "Enter") setKbOpen(true); }}>
+          <FolderOpen size={16} /><span>文件与知识库</span>
+        </div>
         <div className={`sideItem ${memoryOpen ? "active" : ""}`} role="button" tabIndex={0}
              onClick={() => setMemoryOpen(true)}
              onKeyDown={(e) => { if (e.key === "Enter") setMemoryOpen(true); }}>
@@ -706,6 +712,14 @@ export default function Home() {
           </div>
         </div>
       )}
+
+      <KnowledgeBase
+        open={kbOpen}
+        onClose={() => setKbOpen(false)}
+        onAuthError={handleAuthError}
+        onToast={(text) => setNotice(text)}
+        catalog={catalog}
+      />
 
       <MemoryCenter
         open={memoryOpen}

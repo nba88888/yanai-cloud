@@ -226,3 +226,52 @@ class MemoryAudit(Base):
     action: Mapped[str] = mapped_column(String(32), nullable=False)
     detail: Mapped[str | None] = mapped_column(String(255), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class KnowledgeFile(Base):
+    """用户上传的知识库文件。文件本体在磁盘，元数据与抽取文本在库。"""
+
+    __tablename__ = "knowledge_files"
+    __table_args__ = (Index("ix_knowledge_files_user_created", "user_id", "created_at"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    filename: Mapped[str] = mapped_column(String(255), nullable=False)       # 用户原始文件名（已清洗）
+    stored_name: Mapped[str] = mapped_column(String(120), nullable=False)    # 磁盘上的随机名
+    ext: Mapped[str] = mapped_column(String(12), nullable=False)
+    mime: Mapped[str] = mapped_column(String(120), nullable=False, default="application/octet-stream")
+    size_bytes: Mapped[int] = mapped_column(nullable=False, default=0)
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="pending")  # pending|ready|failed
+    error: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    text_chars: Mapped[int] = mapped_column(nullable=False, default=0)
+    chunk_count: Mapped[int] = mapped_column(nullable=False, default=0)
+    page_count: Mapped[int | None] = mapped_column(nullable=True)
+    injection_flags: Mapped[int] = mapped_column(nullable=False, default=0)
+    injection_note: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    text_content: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    analysis: Mapped[str | None] = mapped_column(Text, nullable=True)
+    analyzed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+
+class KnowledgeChunk(Base):
+    """文件切片，用于知识库检索（分词后做相似度打分）。"""
+
+    __tablename__ = "knowledge_chunks"
+    __table_args__ = (
+        Index("ix_knowledge_chunks_file_idx", "file_id", "idx"),
+        Index("ix_knowledge_chunks_user", "user_id"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    file_id: Mapped[int] = mapped_column(
+        ForeignKey("knowledge_files.id", ondelete="CASCADE"), nullable=False
+    )
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    idx: Mapped[int] = mapped_column(nullable=False, default=0)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    tokens: Mapped[str] = mapped_column(Text, nullable=False, default="")

@@ -105,6 +105,41 @@ export type MemorySettingsResult = {
   categories: { key: MemoryCategory; label: string }[];
 };
 export type MemoryAuditItem = { id: number; memory_id: number | null; action: string; detail: string | null; created_at: string };
+export type KnowledgeFile = {
+  id: number;
+  filename: string;
+  ext: string;
+  mime: string;
+  size_bytes: number;
+  sha256: string;
+  status: "pending" | "ready" | "failed";
+  error: string | null;
+  text_chars: number;
+  chunk_count: number;
+  page_count: number | null;
+  injection_flags: number;
+  injection_note: string | null;
+  has_analysis: boolean;
+  analyzed_at: string | null;
+  created_at: string;
+  updated_at: string;
+  preview?: string;
+  analysis?: string | null;
+};
+export type KnowledgeList = {
+  files: KnowledgeFile[];
+  total: number;
+  listed_size_bytes: number;
+  max_file_bytes: number;
+  allowed_ext: string[];
+};
+export type KnowledgeHit = {
+  file_id: number;
+  filename: string;
+  chunk_idx: number;
+  score: number;
+  snippet: string;
+};
 export type PaymentEstimate = { available: boolean; usd: number | null; input_tokens: number; output_tokens: number; note: string; source: string | null };
 export type PaymentRequired = { type: "payment_required"; message: string; model: string; label: string; estimate: PaymentEstimate; requires: string };
 export type StreamHandler = {
@@ -160,10 +195,12 @@ async function tryRefresh(): Promise<boolean> {
 
 async function request<T>(path: string, init: RequestInit = {}, withAuth = true, retry = true): Promise<T> {
   const method = (init.method || "GET").toUpperCase();
+  const isForm = typeof FormData !== "undefined" && init.body instanceof FormData;
   const headers: Record<string, string> = {
-    "Content-Type": "application/json",
+    ...(isForm ? {} : { "Content-Type": "application/json" }),
     ...(init.headers as Record<string, string> | undefined),
   };
+  if (isForm) delete headers["Content-Type"];
   if (UNSAFE.has(method)) headers["X-CSRF-Token"] = csrfToken();
 
   let res: Response;
@@ -283,6 +320,27 @@ export const api = {
     request<MemorySettings>("/api/v1/memory/settings", { method: "PATCH", body: JSON.stringify(body) }),
   memoryAudit: () => request<MemoryAuditItem[]>("/api/v1/memory/audit"),
   previewRetrieve: (q: string) => request<{ query: string; injected_chars: number; memory_count: number; used: { id: number; title: string }[]; context: string }>(`/api/v1/memory/retrieve?q=${encodeURIComponent(q)}`),
+  listKnowledgeFiles: (params: { q?: string; ext?: string } = {}) => {
+    const qs = new URLSearchParams();
+    Object.entries(params).forEach(([k, v]) => { if (v) qs.set(k, v); });
+    const tail = qs.toString();
+    return request<KnowledgeList>(`/api/v1/knowledge/files${tail ? `?${tail}` : ""}`);
+  },
+  uploadKnowledgeFile: (file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    return request<KnowledgeFile & { duplicated: boolean; message?: string }>("/api/v1/knowledge/files", {
+      method: "POST",
+      body: form,
+      headers: {}, // 交给浏览器自己带 multipart boundary
+    });
+  },
+  getKnowledgeFile: (id: number) => request<KnowledgeFile>(`/api/v1/knowledge/files/${id}`),
+  deleteKnowledgeFile: (id: number) => request<{ deleted: number; ok: boolean; stored_removed: boolean }>(
+    `/api/v1/knowledge/files/${id}`, { method: "DELETE" }),
+  searchKnowledge: (q: string) => request<{ query: string; count: number; hits: KnowledgeHit[] }>(
+    `/api/v1/knowledge/search?q=${encodeURIComponent(q)}`),
+  knowledgeDownloadUrl: (id: number) => `${BASE}/api/v1/knowledge/files/${id}/download`,
   sendMessage: (id: number, content: string) =>
     request<MessageWriteResult>(`/api/v1/conversations/${id}/messages`, {
       method: "POST",
@@ -366,6 +424,85 @@ export async function streamChat(
           break;
         default:
           break;
+      }
+    }
+  }
+}
+
+
+export type AnalyzeHandler = {
+  onMeta?: (meta: { file: string; model: string; label: string; injection_flags?: string[]; notice?: string }) => void;
+  onDelta?: (text: string) => void;
+  onUsage?: (u: { prompt_tokens: number | null; completion_tokens: number | null; latency_ms: number; memory?: { action: string; id: number } | null }) => void;
+  onWarning?: (message: string) => void;
+  onError?: (message: string) => void;
+  onPaymentRequired?: (info: PaymentRequired) => void;
+  onDone?: (partial: boolean) => void;
+};
+
+// AI 文档分析：与聊天同款 SSE，但请求体带文件 id 与关注点
+export async function analyzeKnowledgeFile(
+  fileId: number,
+  opts: { modelSlug: string; focus?: string; confirmPaid?: boolean; maxCostUsd?: number; saveToMemory?: boolean },
+  handlers: AnalyzeHandler,
+): Promise<void> {
+  const res = await fetch(`${BASE}/api/v1/knowledge/files/${fileId}/analyze`, {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken() },
+    body: JSON.stringify({
+      model_slug: opts.modelSlug,
+      focus: opts.focus || null,
+      confirm_paid: opts.confirmPaid ?? false,
+      max_cost_usd: opts.maxCostUsd ?? null,
+      save_to_memory: opts.saveToMemory ?? false,
+    }),
+  });
+
+  if (!res.ok || !res.body) {
+    const text = await res.text().catch(() => "");
+    let message = `文档分析失败（HTTP ${res.status}）`;
+    try {
+      const parsed = JSON.parse(text);
+      if (res.status === 402 && parsed.detail?.type === "payment_required") {
+        handlers.onPaymentRequired?.(parsed.detail as PaymentRequired);
+        return;
+      }
+      if (typeof parsed.detail === "string") message = parsed.detail;
+      else if (parsed.detail?.message) message = parsed.detail.message;
+    } catch {
+      /* 保留默认提示 */
+    }
+    handlers.onError?.(message);
+    return;
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const parts = buffer.split("\n\n");
+    buffer = parts.pop() ?? "";
+    for (const part of parts) {
+      const line = part.split("\n").find((l) => l.startsWith("data: "));
+      if (!line) continue;
+      let evt: Record<string, unknown>;
+      try {
+        evt = JSON.parse(line.slice(6));
+      } catch {
+        continue;
+      }
+      switch (evt.type) {
+        case "meta": handlers.onMeta?.(evt as never); break;
+        case "delta": handlers.onDelta?.(String(evt.text ?? "")); break;
+        case "usage": handlers.onUsage?.(evt as never); break;
+        case "warning": handlers.onWarning?.(String(evt.message ?? "")); break;
+        case "error": handlers.onError?.(String(evt.message ?? "")); break;
+        case "done": handlers.onDone?.(Boolean(evt.partial)); break;
+        default: break;
       }
     }
   }

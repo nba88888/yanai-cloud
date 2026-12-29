@@ -12,3 +12,6 @@ dist/
 # Next 构建缓存
 frontend/tsconfig.tsbuildinfo
 *.tsbuildinfo
+
+# 第六阶段：知识库上传文件不入库
+backend/storage/

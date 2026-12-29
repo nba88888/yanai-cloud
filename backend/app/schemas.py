@@ -134,3 +134,11 @@ class MemorySettingsIn(BaseModel):
     auto_memory_enabled: bool | None = None
     sensitive_auto_save: bool | None = None
     max_inject_chars: int | None = Field(default=None, ge=200, le=4000)
+
+
+class KnowledgeAnalyzeIn(BaseModel):
+    model_slug: str = Field(default="auto", max_length=80)
+    focus: str | None = Field(default=None, max_length=500)
+    confirm_paid: bool = False
+    max_cost_usd: float | None = Field(default=None, ge=0)
+    save_to_memory: bool = False

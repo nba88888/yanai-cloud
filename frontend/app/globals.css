@@ -180,3 +180,58 @@
 .paidActions .primaryButton,.paidActions .ghostButton{flex:1}
 .ghostButton{height:42px;border:1px solid #e2e6ec;background:#fff;border-radius:10px;color:#5b6472;font-size:13px;cursor:pointer}
 .ghostButton:hover{background:#f3f6fa}
+
+/* ===== 第六阶段：文件知识库 ===== */
+.kbOverlay{position:fixed;inset:0;background:#1a233280;backdrop-filter:blur(2px);display:grid;place-items:center;padding:22px;z-index:60}
+.kbPanel{width:min(1120px,100%);height:min(760px,calc(100vh - 44px));background:#fff;border-radius:16px;border:1px solid #e6e9ef;box-shadow:0 28px 70px #101a2e33;display:flex;flex-direction:column;overflow:hidden}
+.kbHead{display:flex;align-items:center;gap:12px;padding:16px 18px;border-bottom:1px solid #eef0f4}
+.kbTitleIcon{width:36px;height:36px;border-radius:11px;background:#e9f0f5;color:#2f5a70;display:grid;place-items:center;flex:none}
+.kbTitles{flex:1;min-width:0}
+.kbTitles b{display:block;font-size:15px;color:#202b40}
+.kbTitles small{display:block;color:#8a93a1;font-size:11px;margin-top:3px}
+.kbSearchRow{display:flex;align-items:center;gap:8px;padding:11px 16px;border-bottom:1px solid #eef0f4;background:#fbfcfe}
+.kbSearch{flex:1}
+.kbUploading{display:flex;align-items:center;gap:6px;font-size:11.5px;color:#7b8593}
+.kbBody{display:flex;min-height:0;flex:1}
+.kbList{flex:1;min-width:0;overflow-y:auto;padding:13px 16px;display:flex;flex-direction:column;gap:9px}
+.kbEmpty{flex-direction:column;line-height:1.9}
+.kbCard{border:1px solid #e8ebf0;border-radius:11px;padding:11px 12px;cursor:pointer;background:#fff}
+.kbCard:hover{border-color:#d6dde8}
+.kbCard.active{border-color:#b9c6dd;box-shadow:0 6px 18px #1c2a3a0f}
+.kbCardTop{display:flex;align-items:center;gap:7px;color:#3d4a60}
+.kbCardTop b{font-size:13px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.kbBadge{font-size:10px;border-radius:6px;padding:2px 6px;background:#eef2f8;color:#41557a;flex:none;display:inline-flex;align-items:center;gap:3px}
+.kbBadge.ready{background:#eaf5ee;color:#2f6d4a}
+.kbBadge.failed{background:#fdecec;color:#a84040}
+.kbBadge.warn{background:#fdf1e6;color:#a2611f}
+.kbBadge.ai{background:#f1eefc;color:#5a4a9a}
+.kbCardMeta{display:flex;flex-wrap:wrap;gap:9px;margin-top:7px;font-size:10.5px;color:#98a1ae}
+.kbErrText{margin:7px 0 0;font-size:11px;color:#a84040}
+.kbHits{display:flex;flex-direction:column;gap:7px;background:#f5f8fc;border:1px solid #e2e9f3;border-radius:11px;padding:10px 11px}
+.kbHits b{font-size:11.5px;color:#41506a}
+.kbHit{display:flex;flex-direction:column;gap:3px;text-align:left;border:1px solid #e5ebf3;background:#fff;border-radius:8px;padding:7px 9px;cursor:pointer}
+.kbHit:hover{border-color:#cdd9e8}
+.kbHitFile{font-size:11px;color:#3f5474;font-weight:600}
+.kbHitText{font-size:11.5px;color:#5c6675;line-height:1.6;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.kbHit i{display:none}
+.kbDetailPane{width:400px;flex:none;border-left:1px solid #eef0f4;padding:13px 14px;overflow-y:auto;background:#fcfdff;display:flex;flex-direction:column;gap:10px}
+.kbDetailHead{display:flex;align-items:center;gap:7px}
+.kbDetailHead b{flex:1;min-width:0;font-size:13px;color:#232e42;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.kbDetailHead a{text-decoration:none}
+.kbWarnBox{display:flex;gap:7px;align-items:flex-start;background:#fdf6ec;border:1px solid #f2dcbf;color:#8a5a1f;border-radius:9px;padding:8px 10px;font-size:11px;line-height:1.7}
+.kbPreview b{font-size:11.5px;color:#41506a;display:block;margin-bottom:5px}
+.kbPreview pre{margin:0;max-height:220px;overflow:auto;background:#f7f9fc;border:1px solid #eaeef4;border-radius:9px;padding:9px 10px;font:11.5px/1.7 ui-monospace,Menlo,Consolas,monospace;color:#3f4a5c;white-space:pre-wrap;word-break:break-word}
+.kbAnalyze{border-top:1px dashed #e4e9f0;padding-top:10px;display:flex;flex-direction:column;gap:8px}
+.kbAnalyze b{font-size:11.5px;color:#41506a;display:flex;align-items:center;gap:5px}
+.kbNoModel{margin:0;font-size:11px;line-height:1.75;color:#8a6a3a;background:#fdf8ef;border:1px solid #f3e3c8;border-radius:8px;padding:8px 10px}
+.kbNoModel code{background:#f3ede2;border-radius:4px;padding:1px 4px;font-size:10.5px}
+.kbAnalyzeRow{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.kbAnalyzeRow select{border:1px solid #dfe3e9;border-radius:8px;padding:5px 8px;font-size:11.5px;color:#3f4a5c;background:#fff}
+.kbSaveMem{display:flex;align-items:center;gap:5px;font-size:11px;color:#5c6675}
+.kbAnalyze textarea{border:1px solid #dfe3e9;border-radius:9px;padding:7px 9px;font:11.5px/1.6 inherit;color:#37425a;outline:0;resize:vertical}
+.kbAnalyzeNote{margin:0;font-size:10.5px;color:#8a93a1;line-height:1.6}
+.kbAnalysisOut pre{margin:0;max-height:240px;overflow:auto;background:#f6f9f7;border:1px solid #e0ece4;border-radius:9px;padding:9px 10px;font:11.5px/1.75 inherit;color:#2f4a3c;white-space:pre-wrap}
+@media(max-width:900px){
+  .kbBody{flex-direction:column}
+  .kbDetailPane{width:auto;border-left:0;border-top:1px solid #eef0f4;max-height:45vh}
+}
