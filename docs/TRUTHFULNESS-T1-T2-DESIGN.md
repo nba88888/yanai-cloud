@@ -1,10 +1,19 @@
-# 盐AI 真实性机制 T1+T2 设计稿 v3（第三次修订·待独立审查）
+# 盐AI 真实性机制 T1+T2 设计稿 v4（第四次修订·待独立审查）
 
-- 文档状态：**设计稿 v3，仅文档；仓库内无任何业务代码改动**
+- 文档状态：**设计稿 v4，仅文档；仓库内无任何业务代码改动**
 - 基线：`phase9/free-models` = `f169a1f1e13da49c483ccfb9ee67c1892868929d`
 - 分支：`work/truthfulness-t1t2`（独立分支；不修改 phase9/free-models，不合并、不部署、不重启）
 - 范围：T1「证据链底座」+ T2「检索接入聊天主链路」，见 §11 的边界表
 - 硬约束：不跑迁移、不改 `.env`、不发起任何真实模型请求或付费调用；本轮未执行 pytest
+
+## 0-0. v3 → v4 修改记录（逐条对照四次审查意见）
+
+| # | 四次审查意见 | v4 处理位置 | 改动性质 |
+| --- | --- | --- | --- |
+| 一 | `SET TRANSACTION READ ONLY` 必须在事务首条语句，v3 放在 `set_config` 之后是错的 | §7.7a 代码示意 + 「事务时序」五步表：BEGIN → `SET TRANSACTION READ ONLY` → `statement_timeout` → `lock_timeout` → `search` → `finally close()` | 修正 PG 语法顺序错误（v3 会直接抛 `SET TRANSACTION ... must be called before any query`） |
+| 二 | 线程超时语义不能假设"取消等待=终止线程" | §7.7b 引入版本事实（`starlette 0.41.3` / `anyio 4.16.0`）与 `abandon_on_cancel=True`，并逐问回答 6 个问题 | 推翻 v3 的 `asyncio.wait_for(run_in_threadpool(...))` 写法（默认 `abandon_on_cancel=False` 会把取消延迟到线程结束） |
+| 三 | 补 4 项专项测试 | §13.2 新增 T-INT-19…22 | 集成测试从 25 项增至 29 项 |
+| 四 | 只改文档、安全边界不变 | 全文；§16 | 未改代码/配置/迁移，无部署无真实调用 |
 
 ## 0-A. v2 → v3 修改记录（逐条对照二次审查意见）
 
@@ -384,7 +393,7 @@ system_prompt = BASE_PROMPT + memory_block + evidence_block(仅在 verdict 需�
 
 - 复用 `knowledge/service.search()`（`:99-125`）：本人切片、`score>=0.12`、短语加成 0.25、`limit=8`；
 - 外层追加：`score >= retrieval_min_score`（默认 0.25，比库内阈值更严）、同文件相邻切片去重（保留高分）、按 score 排序后按字符预算（默认 1200）裁剪、重新编号 `E1..En`；
-- 超时：`retrieval_timeout_ms`（默认 800ms），实现与释放见 §7.7（独立会话 + `statement_timeout` + `wait_for` 两层）；超时只停止等待，真正的查询中止由 PG 的 `statement_timeout` 完成，这一点必须写进 README，不允许对外声称"超时可立即取消查询"。
+- 超时：`retrieval_timeout_ms`（默认 800ms）。两层实现见 §7.7b：①PG `statement_timeout`/`lock_timeout`（真正中止查询）；②`anyio.to_thread.run_sync(..., abandon_on_cancel=True)` + 外层 `move_on_after(1.5s)`（放弃等待，不终止线程）。README 必须写明"放弃等待 ≠ 立刻终止线程"，不允许声称超时可立即取消查询。
 - 检索入口签名（v3）：`retrieve_for_chat(*, user_id: int, query: str, budget_chars: int, timeout_ms: int) -> RetrievalResult`，**不含 `db` 参数**，从类型层面禁止把请求会话带进后台线程。
 - T1/T2 不做向量检索；`search()` 是本人全量切片扫描，文档量大时慢，见 §15。
 
@@ -435,56 +444,92 @@ usage(...) → warning("资料检索失败，本次回答未经资料核对") �
 
 `meta` 必须在检索**之后**发，否则没有 `retrieval_status` 可报；这不改变 §8 的事件顺序（`meta` 仍是第一个事件），只影响 `meta` 生成时刻（`gen()` 的第一句，而不是路由入口）。
 
-### 7.7 检索会话隔离、超时与连接释放（修正意见 3）
+### 7.7 检索会话隔离、事务顺序、超时与连接释放（修正意见 3 + 四次审查意见一、二）
 
-v2 的隐患：若把请求会话交给后台线程，超时返回后线程仍在用同一个 `Session` 查库，而主流程随后要用它写助手消息 → 同一会话被两个线程并发使用（SQLAlchemy `Session` 非线程安全），可能报 `This session is provisioning a new connection`、事务互相干扰，或把聊天落库卡死。v3 的隔离方案：
+v2 的隐患：若把请求会话交给后台线程，超时返回后线程仍在用同一个 `Session` 查库，而主流程随后要用它写助手消息 → 同一会话被两个线程并发使用（SQLAlchemy `Session` 非线程安全），会报 `This session is provisioning a new connection` 或事务互相干扰。
 
-**a. 独立会话，绝不传请求会话**
+#### a. 独立会话 + 正确的事务内语句顺序
 
 ```text
-# 在 worker 线程内创建与销毁，主线程拿不到这个 Session
-def _worker(query, user_id, timeout_ms) -> list[dict]:
-    s = RetrievalSessionLocal()          # 独立 sessionmaker，bind 到检索专用 engine
+# 在 worker 线程内创建与使用与关闭，主线程拿不到这个 Session
+def _worker(query: str, user_id: int, timeout_ms: int) -> list[dict]:
+    s = RetrievalSessionLocal()                      # 独立 sessionmaker → 检索专用 engine
     try:
+        # (1) 只读必须先声明，且必须是本事务里的第一条语句
+        s.execute(text("SET TRANSACTION READ ONLY"))
+        # (2) 再设事务级超时（第一条 SET TRANSACTION 之后才允许其它语句）
         s.execute(text("SELECT set_config('statement_timeout', :v, true)"), {"v": f"{timeout_ms}ms"})
-        s.execute(text("SET TRANSACTION READ ONLY"))     # 只读，任何写入尝试直接报错
-        rows = search(s, user_id, query)                  # 复用 knowledge/service.search()
-        return [_to_plain(r) for r in rows]               # 只返回纯数据
+        # (2b) 锁等待同样要有界，否则 statement_timeout 之外的等锁可能拖住线程
+        s.execute(text("SELECT set_config('lock_timeout', :v, true)"), {"v": f"{timeout_ms}ms"})
+        # (3) 检索（复用 knowledge/service.search()，只读，失败即抛）
+        rows = search(s, user_id, query)
+        return [_to_plain(r) for r in rows]            # (4) 只返回纯数据
     finally:
-        s.close()                                          # 连接归还池
+        # (4) 无条件关闭：正常/异常/被放弃都走这里，连接归还池
+        s.close()
 ```
 
-- `set_config(..., true)` 的 `true` = 事务级，`commit/rollback` 后自动恢复，不会污染连接池里的下一个使用者（`SET LOCAL` 不接受绑定参数，故用 `set_config`）；
-- 检索 engine 单独建：`create_engine(url, pool_size=2, max_overflow=2, pool_timeout=1, pool_pre_ping=True)`。**理由**：默认 `create_engine`（`app/db.py:8-9`，未显式设池，即 QueuePool size=5/overflow=10）若与聊天共用，突发检索会把连接抢光，聊天落库拿不到连接（`pool_timeout` 默认 30s 会长时间挂起）。独立小池 + 1 秒超时 → 池满立刻返回 `pool_timeout`，按 `retrieval_failed` 降级，而不是拖死请求。
+事务时序（PostgreSQL 规则，逐条对应）：
 
-**b. 超时用"等 + 数据库兜底"，不指望取消线程**
+| 步骤 | 谁发出 | 说明 |
+| --- | --- | --- |
+| 0 | SQLAlchemy autobegin | 第一次 `execute` 时隐式 `BEGIN`（`Session` 默认 autobegin，无显式 `begin()` 时也如此） |
+| 1 | `SET TRANSACTION READ ONLY` | **必须是事务内第一条语句**：PG 规定 `SET TRANSACTION` 要在该事务执行任何查询之前完成；放到 `set_config` 之后会直接报 `SET TRANSACTION ... must be called before any query` |
+| 2 | `set_config('statement_timeout', '800ms', true)` | 第二参数 `true` = 事务局部；`commit/rollback` 后自动恢复，不污染连接池里的下一个使用者（`SET LOCAL` 不接受绑定参数，故用 `set_config`） |
+| 2b | `set_config('lock_timeout', '800ms', true)` | 防等锁把线程挂住（等锁不受 `statement_timeout` 的语句计时保护语义覆盖到位） |
+| 3 | `search(...)` | 只读事务里任何写入尝试会直接被 PG 拒绝（额外一道防线） |
+| 4 | `s.close()`（`finally`） | 触发 rollback + 连接归还；不 `commit`（只读事务无需提交） |
+
+检索 engine 单独建：`create_engine(url, pool_size=2, max_overflow=2, pool_timeout=1, pool_pre_ping=True)`。理由：主 engine 是 `create_engine(settings.database_url, pool_pre_ping=True, future=True)`（`app/db.py:8`，未显式设池 → QueuePool size=5 / overflow=10 / timeout=30s），若与聊天共用，突发检索会抢光连接、聊天落库拿不到连接并挂 30s。独立小池 + 1s 超时 → 池满立刻失败并按 `pool_timeout` 降级。
+
+#### b. 线程超时语义：不能假设"取消等待 = 终止线程"
+
+本项目实际版本：`starlette 0.41.3` + `anyio 4.16.0`。事实依据：
+- `starlette/concurrency.py:35-39` 的 `run_in_threadpool` 就是 `await anyio.to_thread.run_sync(func, *args)`，**不传 `abandon_on_cancel`**；
+- `anyio/to_thread.py:30` 默认 `abandon_on_cancel: bool = False`，文档原文：`False` 表示"忽略宿主任务的取消，直到 worker 线程完成"。
+
+因此 **用 `asyncio.wait_for(run_in_threadpool(...), 0.8)` 不会在 0.8s 返回**：取消会被 anyio 挂起，`wait_for` 继续等到线程结束才抛 `TimeoutError`，主请求被拖到查询真正结束。这是 v3 的错误假设，v4 修正为两级：
 
 ```text
-coro = run_in_threadpool(_worker, query, user_id, timeout_ms)
-try:
-    hits = await asyncio.wait_for(coro, timeout=(timeout_ms + 200) / 1000)
-except TimeoutError:
-    status = "timeout"      # 调用方立即降级，线程不取消
+# 一级：DB 侧硬边界（正常路径，确定性）
+status, hits = "ok", []
+with anyio.move_on_after(timeout_ms / 1000 + 0.7) as scope:        # 1.5s 兜底，防 DB 侧不响应
+    raw = await anyio.to_thread.run_sync(_worker, query, user_id, timeout_ms,
+                                         abandon_on_cancel=True)   # 关键：超时立即放弃等待
+if scope.cancelled_caught:
+    status = "timeout"          # 主请求立刻继续，worker 被放弃（仍会自己收尾）
+elif isinstance(raw, _QueryCancelled):
+    status = "timeout"          # PG 按 statement_timeout 取消了查询
 ```
 
-- `asyncio.wait_for` 超时**不会终止已在线程里跑的查询**（Python 无法强杀线程）；真正的终止手段是上面的 `statement_timeout`：到点由 PG 主动 abort 查询，`psycopg` 抛 `QueryCanceled`，`finally` 里的 `s.close()` 把连接还池；
-- 因此"超时"有两层语义，README 必须写清楚：**用户侧 800ms 后立即用降级路径继续回答；数据库侧查询最迟在 800ms 由 PG 取消**；两者之间可能有 0–200ms 的窗口，线程在窗口内仍持有 1 条连接；
-- 若 `wait_for` 超时后 2×timeout 仍未回收，worker 打一条 `retrieval_orphan` 日志（含 `user_id` 哈希、elapsed），便于监控连接泄漏；不重试。
+- **必须 `abandon_on_cancel=True`**：只有它会"留下线程自己跑完、忽略返回值"；默认 `False` 会把取消延迟到线程结束；
+- **不能直接用 `starlette.concurrency.run_in_threadpool`** 实现硬超时，因为它不暴露该参数；实现时直接调 `anyio.to_thread.run_sync(..., abandon_on_cancel=True)`（或在 `truthfulness/retrieval.py` 里封装一层，注释写明原因）。
 
-**c. 连接预算与释放路径**
+逐问回答（对应审查意见二）：
+
+| # | 问题 | 结论（基于上述版本与实现） |
+| --- | --- | --- |
+| 1 | 800ms 超时后主请求能否继续 | **能**。正常路径：PG 在 800ms 用 `statement_timeout` 取消查询，worker 抛 `QueryCanceled` → 我们映射为 `timeout`，总耗时约 800–900ms。异常路径：外层 `move_on_after(1.5s)` + `abandon_on_cancel=True` 让主请求最迟 1.5s 继续，不等待线程 |
+| 2 | 后台线程是否仍在运行 | **可能短时间继续**。被放弃的线程仍在执行 `_worker` 剩余部分（通常是 `search` 收尾与 `finally: close()`）；它不再影响请求，返回值被丢弃 |
+| 3 | 后台线程如何最终释放连接 | 由 PG 的 `statement_timeout`/`lock_timeout` 让查询在 800ms 内报错 → `search` 抛异常 → `finally: s.close()` → 连接归还检索池。释放动作在 worker 线程内完成，主线程不参与 |
+| 4 | 客户端断连是否影响清理 | **不影响**。worker 不引用 `Request`/`Response`，也不检查断连状态；断连只让 `gen()` 停止被消费。`finally` 必执行（除非进程被杀） |
+| 5 | 如何避免同一 Session 被多线程使用 | worker 内部 `RetrievalSessionLocal()` 新建，只在 worker 线程内使用与关闭；主线程拿不到引用；`retrieve_for_chat(*, user_id, query, budget_chars, timeout_ms)` 签名**不含 `db`**，从类型层禁止传入请求会话；`evaluate()` 用的是请求会话但同线程顺序执行（§11.2） |
+| 6 | 线程无法立即取消时如何避免长期泄漏 | 四道约束：①`statement_timeout`/`lock_timeout` 让查询必然结束（DB 侧硬边界）；②`finally: close()` 必然执行；③检索池 `pool_timeout=1` 让池满快速失败而不是排队；④被放弃次数计数 `retrieval_abandoned_total`，**5 分钟内 >3 次即熔断**（后续请求直接 `status=error/no_channel`，并告警），避免线程名额被持续占用（anyio 默认线程 limiter 为 40，占满会拖慢其它 `run_in_threadpool` 调用，包括 `knowledge.py:180` 的索引线程） |
+
+#### c. 连接预算与释放路径
 
 | 时刻 | 请求会话（`get_db`） | 检索会话（worker） |
 | --- | --- | --- |
 | 用户消息 commit 后（`:97`） | 无活跃事务，连接已还池 | — |
-| 检索中 | 空闲 | 1 条连接（≤2×并发，受小池限制） |
-| 检索返回/超时 | 空闲 | `close()` 归还；超时则由 `statement_timeout` 触发后归还 |
-| 流式回答中 | 只有在写助手消息、`record_usage` 时短暂持有 | — |
+| 检索中 | 空闲 | 1 条连接（受检索池 size=2+overflow=2 限制） |
+| 检索返回 / PG 取消查询 | 空闲 | `close()` 归还 |
+| 被放弃（1.5s 未返回） | 继续后续流程 | 线程继续，查询被 PG 取消后 `close()` 归还；同时记 `retrieval_orphan` |
+| 流式回答中 | 只在写助手消息、`record_usage` 时短暂持有 | — |
 | 请求结束 | `get_db` 的 `finally: db.close()`（`app/db.py:20-24`） | 已关闭 |
 
-**d. 客户端断连**：断连只会让 `gen()` 停止被消费，`retrieval` 早已返回（检索在流开始前完成）；worker 的管理与断连无关，仍按 a/b 释放。
+#### d. 客户端断连：只影响 `gen()` 的消费，不影响 worker 的创建/收尾（检索在流开始前完成，此时还没有响应对象）。
 
-**e. 测试可验证点**：检索会话对象与请求会话对象 **`is not`** 同一实例；超时后主流程仍能正常 `commit` 助手消息（无 `PendingRollbackError`）；检索异常后 `pool.checkedout()` 归零。
-
+#### e. 可验证点（与 §13.2 的 T-INT-17/19/20/21/22 一一对应）：语句顺序、会话对象不同一、超时后落库成功、线程数与 `pool.checkedout()` 归零、连续超时不耗尽资源。
 
 ## 8. SSE 协议扩展与前后端兼容（依据见 §10）
 
@@ -546,7 +591,7 @@ except TimeoutError:
 | 12 | 来源过期 / 发布日期未知 | P | 200 | `evidence.source.stale=true` / `date_unknown=true` → delta → done | `evidence` 行照写；claims(`sourced`) | `sourced_unverified` |
 | 13 | 多来源互相矛盾 | S | 200 | delta → warning（"来源存在矛盾"）→ done | claims 双方保留，note=`contradiction` | `unverified` |
 | 14 | 检索 DB 异常 | P | **200（不是 500）** | `meta(retrieval_status=error)` → `evidence(verdict=retrieval_failed, count=0)` → delta → usage → warning → done | claims(`unverified`, note=`retrieval_failed`)；log `retrieval_error` | `retrieval_failed` |
-| 15 | 检索超时（800ms） | P | **200** | 同 #14，`retrieval_status=timeout` | 同上，note=`retrieval_timeout` | `retrieval_timeout` |
+| 15 | 检索超时（800ms：PG `statement_timeout` 取消查询，或外层 1.5s 放弃等待） | P | **200** | 同 #14，`retrieval_status=timeout` | 同上，note=`retrieval_timeout`；被放弃时另记 `retrieval_orphan` 日志 | `retrieval_timeout` |
 | 16 | 连接池耗尽（`pool_timeout`） | P | **200** | 同 #14，`retrieval_status=error`、`error_kind=pool_timeout` | 同上 | `retrieval_failed` |
 | 17 | verifier 自身异常 | S | 200 | delta → usage → warning → done | claims 全 `unverified`，note=`verifier_error`；log 含 trace id | `unverified` |
 | 18 | 用户消息落库失败 | P | **500**（唯一例外） | 无 SSE | 无 | — |
@@ -567,7 +612,8 @@ except TimeoutError:
 | 迁移链 | 7 个版本，head `f8a3d1c2b5e7`，其 `down_revision='d7e2a1b9c4f3'` | 新 revision 的 `down_revision` 只能是 `f8a3d1c2b5e7`；若并行分支另建 head 会形成多头，本分支不改 phase9 |
 | 消息落库时机 | 用户消息 `:94-97` 立刻 commit；助手消息 `:168-172` 在流结束且 `text` 非空时才写；失败无文本直接 return `:161-166` | evidence 必须与助手消息同事务、flush 后写；SSE 里不带 `message_id`，改在 `done` 给 |
 | `model_usage.status` 宽度 | `String(16)`（`models.py:155`），现有取值 `ok/partial/failed` | 不新增取值；verdict 改落 `messages.truth_verdict varchar(20)`（§4.5） |
-| 路由是 async 且做同步 DB | `chat.py:40` `async def`，`:41-45`、`:94-97` 直接在事件循环里调 `db.execute/commit` | 检索必须放 `run_in_threadpool`（`knowledge.py:180` 已有先例），否则 800ms 检索会卡住整个 loop |
+| 线程池取消语义 | `starlette 0.41.3` 的 `run_in_threadpool`（`concurrency.py:35-39`）= `anyio.to_thread.run_sync`，未传参；`anyio 4.16.0` 默认 `abandon_on_cancel=False`＝"取消延迟到线程结束"（`to_thread.py:30,43-46`） | 不能用 `wait_for(run_in_threadpool(...))` 做 800ms 硬超时；必须 `anyio.to_thread.run_sync(..., abandon_on_cancel=True)` + 外层 `move_on_after(1.5s)`（§7.7b） |
+| 路由是 async 且做同步 DB | `chat.py:40` `async def`，`:41-45`、`:94-97` 直接在事件循环里调 `db.execute/commit` | 检索必须放到线程里执行（`knowledge.py:180` 已有 `run_in_threadpool` 先例），否则 800ms 检索会卡住整个 loop；但超时控制不用 `run_in_threadpool`，见下一行 |
 | 会话工厂与连接池 | `app/db.py:8` `create_engine(settings.database_url, pool_pre_ping=True, future=True)`（未显式设池 → QueuePool 默认 size 5 / overflow 10 / timeout 30s）；`SessionLocal` 同文件；`get_db` 每请求新建并 `finally: close()`（`:20-24`） | 检索用**独立 engine + 小池**（§7.7），避免抢光默认池；`pool_timeout=1` 让池满快速失败 |
 | 用量落库自带 commit | `llm/service.py:122-155`：`record_usage` 内部 `db.add` + `db.commit` + `refresh` | 拒答路径不调用它 → 不产生伪造的调用记录；verdict 与它解耦 |
 | `security_events.detail` | `String(255)`（`:132`） | 审计只写分类与计数，不写问题原文，避免截断与内容外泄 |
@@ -633,7 +679,7 @@ TruthOutcome: verdict / evidence[] / claims[] / notices[] / usage_status / truth
 - 来源 `T-UNIT-SRC-01…07`：`owner_key` 生成、同 owner 同 URL 唯一冲突、不同 owner 同 URL 允许、public 不可写、`trust_level` CHECK、**`source_status` 默认 `registered` 且 CHECK 限制三值**、**`identity_verified` 未经验证流程不得写入（服务层拒绝）**
 - 检索包装 `T-UNIT-RET-01…05`：`RetrievalResult` 四种 status、纯数据返回（不含 ORM 实例）、预算裁剪后重新编号、同文件切片去重、异常一律转为 `status=error` 不抛
 
-### 13.2 集成（新增 25 项，逐条编号）
+### 13.2 集成（新增 29 项，逐条编号）
 
 | ID | 场景 | 关键断言 |
 | --- | --- | --- |
@@ -655,6 +701,10 @@ TruthOutcome: verdict / evidence[] / claims[] / notices[] / usage_status / truth
 | **T-INT-16** | **A 类 + 无文档 + 用户仍希望解释概念** | 不拒答（POST=1）；文案明确"未做实时核实"；`hard_refuse=False` |
 | **T-INT-17** | **检索会话隔离** | monkeypatch `retrieval` 记录 `id(session)`；断言 `retrieval_session is not request_session`；检索后请求会话仍可 `commit` 助手消息，无 `PendingRollbackError` |
 | **T-INT-18** | **池耗尽** | 把检索专用池占满（size=2）后触发检索：`verdict=retrieval_failed`、`error_kind=pool_timeout`、HTTP 200、耗时不 > 1.5s |
+| **T-INT-19** | **事务语句顺序 + 只读可执行** | SQLAlchemy `before_cursor_execute` 事件按序记录语句：第 1 条 `SET TRANSACTION READ ONLY`，第 2 条含 `set_config('statement_timeout'`，第 3 条含 `lock_timeout`，其后才是 `SELECT ... knowledge_chunks`；检索正常返回（`status=ok`、`hits>0`）；整段无 `must be called before any query` 异常；且**故意把顺序改反的负样本**必须抛该错误（证明测试真能测出顺序问题） |
+| **T-INT-20** | **检索超时后主聊天流程继续** | monkeypatch `search` 为 `time.sleep(1.2)`：HTTP 200；`meta.retrieval_status=timeout`；`done.verdict=retrieval_timeout`；助手消息**已落库**（`messages` 有该行、`truth_verdict=retrieval_timeout`）；`answer_claims` 有行且 note=`retrieval_timeout`；请求总耗时 < 2.0s（外层 1.5s 放弃生效） |
+| **T-INT-21** | **被放弃线程最终退出、连接归还** | 触发一次超时后轮询最多 3s：`retrieval_engine.pool.checkedout() == 0`；`threading.active_count()` 回到基线；日志出现 `retrieval_orphan`（含 elapsed）；该连接再被复用时不残留 `statement_timeout`（新会话查 `SHOW statement_timeout` 为服务器默认值） |
+| **T-INT-22** | **连续超不耗尽线程/连接** | 连续 5 次超时请求：第 6 次正常检索必须 `status=ok`（池未被占死）；结束时 `checkedout()==0`、线程数回基线；`retrieval_abandoned_total>=5`；若配熔断阈值（5 分钟 >3 次）则第 4 次起返回 `status=error`（两种配置都断言：默认阈值下不熔断，低阈值下必熔断） |
 | T-SEC-01 | 跨用户同 URL 登记 | 两行独立、不冲突；A 的 evidence 不指向 B 的 source |
 | T-SEC-02 | public 来源 PATCH/DELETE | 403；DB 未变 |
 | T-SEC-03 | 证据块注入（文档内含 `<<<EVIDENCE_END>>>`） | 转义生效；system prompt 不出现第二个结束标记 |
@@ -679,13 +729,14 @@ TruthOutcome: verdict / evidence[] / claims[] / notices[] / usage_status / truth
 1. **分类误判仍有残余**：规则 + 阈值只能降低误拒率，不能消除；靠 §2.2 弃权策略把"误拒"压到只剩 C/D 两类，但 D 类领域词表需要人工维护。
 2. **`literal_match` 仍可能被读成"已证实"**：命名已收窄，但前端文案必须逐字使用 §3.2 的「引文与原文一致（未判断语义是否支持）」，改文案等于改语义，需产品确认。
 3. **免费模型标记合规率**：漏标会导致"无依据句"只能整体降级为 `unverified`，用户观感是"每条都未核实"，需要前端分层展示而非一律红标。
-4. **`search()` 全量扫描**：文档多时 P95 会逼近 800ms 超时；数据库侧取消依赖 `statement_timeout`，正常能中止，但**线程 alive 与连接归还之间仍有 0–200ms 窗口**，高并发下会短暂多占连接（§7.7b）；T2 后需评估 pgvector 或倒排。
+4. **`search()` 全量扫描**：文档多时 P95 会逼近 800ms 超时。正常路径由 PG `statement_timeout` 取消查询、线程随即退出；异常路径（PG 侧不响应）由外层 1.5s 放弃等待，线程被放弃后**仍会短暂存活**直到查询结束，期间占用 1 条检索连接（§7.7b #2/#6）。T2 后需评估 pgvector 或倒排。
 5. **公共来源无审核流程**：字段已预留但无写入端点；一旦开放必须有审核与下架机制，否则会把"错误来源"变成"系统背书"。
 6. **`messages.truth_verdict` 新列**：读消息的既有接口若显式列字段需同步；纯新增可空列风险低，实施时回归一次历史会话读取。
 7. **新增首包延迟**：检索发生在流开始前，最坏 +800ms（且 `meta` 必须等检索完成才能带 `retrieval_status`）；这是 §7.6 与 §8 的取舍，若要"先 meta 后检索"必须改协议，本轮不做。
 8. **部分文本 + 证据**：断流时 answer 与 evidence 可能不完整，`partial_stream` 只是标记，不保证一致性。
-9. **双池并发预算**：检索独立池 size 2 + 主池未改；并发聊天 >2 时检索会排队并可能 `pool_timeout`，表现为"检索一直失败但回答正常"。需要监控 `retrieval_pool_timeout` 计数，必要时提高检索池而不是动主池。
-10. **`source_status` 的上限**：T1/T2 永远只会出现 `registered`，意味着 UI 上所有来源都是"未核验"。这是**诚实的现状**，但可能被用户理解为"功能没做完"；需要在文档与界面里说明这是能力边界，不是缺陷掩盖。
+9. **双池并发预算**：检索独立池 size 2 + 主池未改；并发聊天 >2 时检索会排队并可能 `pool_timeout`，表现为"检索一直失败但回答正常"。需监控 `retrieval_pool_timeout` / `retrieval_abandoned_total` 两个计数，必要时提高检索池而不是动主池。
+10. **线程名额共享**：被放弃的检索线程仍占用 anyio 默认线程 limiter（40）；持续放弃会挤占同进程其它 `run_in_threadpool` 调用（如 `knowledge.py:180` 的索引任务）。缓解=熔断阈值 + 监控；根治需要独立 limiter 或异步驱动（不在 T1/T2）。
+11. **`source_status` 的上限**：T1/T2 永远只会出现 `registered`，意味着 UI 上所有来源都是"未核验"。这是**诚实的现状**，但可能被用户理解为"功能没做完"；需要在文档与界面里说明这是能力边界，不是缺陷掩盖。
 
 待产品/审查拍板（3 项，其余已按本文决定并可被否决）：
 
