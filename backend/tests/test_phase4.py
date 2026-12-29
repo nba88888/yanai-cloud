@@ -11,8 +11,11 @@ os.environ["OPENAI_API_KEY"] = "stub-key-openai"
 os.environ["OPENAI_BASE_URL"] = "http://127.0.0.1:8899/v1"
 os.environ["GROQ_API_KEY"] = "stub-key-groq"
 os.environ["GROQ_BASE_URL"] = "http://127.0.0.1:8899/v1"
+# 本阶段唯一可调用的厂商是 OpenRouter 的 :free 变体
+os.environ["OPENROUTER_API_KEY"] = "stub-key-openrouter"
+os.environ["OPENROUTER_BASE_URL"] = "http://127.0.0.1:8899/v1"
 for absent in ("DEEPSEEK_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY",
-               "MOONSHOT_API_KEY", "OPENROUTER_API_KEY"):
+               "MOONSHOT_API_KEY"):
     os.environ.pop(absent, None)
 
 from app.models import Message, ModelUsage  # noqa: E402
@@ -24,6 +27,9 @@ def stub_server():
     server = start(8899)
     yield
     server.shutdown()
+
+
+FREE_MODEL = "openrouter/nemotron-3.5-lightning-free"
 
 
 def _stream(client, headers, payload) -> list[dict]:
@@ -54,11 +60,13 @@ def test_model_catalog_reports_connection_honestly(user_factory):
     assert "未连接" in body["note"]
 
 
-def test_unconfigured_model_refuses_without_request(user_factory):
+def test_unconfigured_provider_refuses_without_request(user_factory, monkeypatch):
+    # 白名单模型通过路由后，若服务端没配 Key，必须 409 拒绝且不发请求
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
     user = user_factory()
     cid = _new_conv(user)
     res = user["client"].post("/api/v1/chat/stream",
-                              json={"conversation_id": cid, "content": "你好", "model_slug": "deepseek/deepseek-chat"},
+                              json={"conversation_id": cid, "content": "你好", "model_slug": FREE_MODEL},
                               headers=user["w"])
     assert res.status_code == 409
     assert "未配置 API Key" in res.json()["detail"]
@@ -77,7 +85,7 @@ def test_streaming_happy_path_persists_message_and_usage(db_session, user_factor
     user = user_factory()
     cid = _new_conv(user)
     events = _stream(user["client"], user["w"],
-                     {"conversation_id": cid, "content": "介绍一下你自己", "model_slug": "groq/gpt-oss-120b"})
+                     {"conversation_id": cid, "content": "介绍一下你自己", "model_slug": FREE_MODEL})
     kinds = [e["type"] for e in events]
     assert kinds[0] == "meta" and kinds[-1] == "done"
     text = "".join(e["text"] for e in events if e["type"] == "delta")
@@ -92,7 +100,7 @@ def test_streaming_happy_path_persists_message_and_usage(db_session, user_factor
         select(Message).where(Message.conversation_id == cid, Message.role == "assistant")
     ).scalars().all()
     assert len(stored) == 1 and stored[0].content == text
-    assert stored[0].model_slug == "groq/gpt-oss-120b"
+    assert stored[0].model_slug == FREE_MODEL
 
     rows = db_session.execute(select(ModelUsage).where(ModelUsage.conversation_id == cid)).scalars().all()
     assert len(rows) == 1
@@ -100,23 +108,21 @@ def test_streaming_happy_path_persists_message_and_usage(db_session, user_factor
     assert rows[0].status == "ok" and rows[0].latency_ms is not None
 
 
-def test_paid_model_failure_does_not_auto_switch(db_session, user_factory):
-    """v0.8.0 起：付费模型失败不再自动切到别的厂商，避免产生未确认的费用。"""
+def test_paid_model_cannot_be_called_and_has_no_backup(user_factory):
+    """本阶段付费模型在协议层就被拒；服务层也不再有任何自动备用可兜底。"""
+    from app.llm import service as svc
+
     user = user_factory()
     cid = _new_conv(user)
-    events = _stream(user["client"], user["w"],
-                     {"conversation_id": cid, "content": "备用模型测试", "model_slug": "openai/gpt-4o-mini",
-                      "confirm_paid": True})
-    meta_events = [e for e in events if e["type"] == "meta"]
-    assert not any(m.get("fallback_from") for m in meta_events), "付费模型不应自动切换"
-    errors = [e for e in events if e["type"] == "error"]
-    assert errors and "失败" in errors[0]["message"]
-
-    db_session.expire_all()
-    row = db_session.execute(select(ModelUsage).where(ModelUsage.conversation_id == cid)).scalars().one()
-    assert row.model_slug == "openai/gpt-4o-mini"
-    assert row.fallback_from is None
-    assert row.status == "failed"
+    res = user["client"].post("/api/v1/chat/stream",
+                              json={"conversation_id": cid, "content": "备用模型测试",
+                                    "model_slug": "openai/gpt-4o-mini", "confirm_paid": True},
+                              headers=user["w"])
+    assert res.status_code == 403
+    assert res.json()["detail"]["type"] == "free_only_violation"
+    # 付费模型即使绕过请求层，也没有任何自动备用可切：备用入口已整体删除
+    assert not hasattr(svc, "backup_for")
+    assert not hasattr(svc, "stream_with_fallback")
 
 
 def test_auto_route_picks_configured_model(user_factory):
@@ -134,7 +140,7 @@ def test_usage_summary_is_per_account(db_session, user_factory):
     a = user_factory()
     b = user_factory()
     cid = _new_conv(a)
-    _stream(a["client"], a["w"], {"conversation_id": cid, "content": "记账", "model_slug": "groq/gpt-oss-120b"})
+    _stream(a["client"], a["w"], {"conversation_id": cid, "content": "记账", "model_slug": FREE_MODEL})
 
     mine = a["client"].get("/api/v1/usage/summary").json()
     assert mine["by_model"][0]["calls"] == 1
@@ -150,6 +156,6 @@ def test_cannot_stream_into_others_conversation(user_factory):
     b = user_factory()
     cid = _new_conv(a)
     res = b["client"].post("/api/v1/chat/stream",
-                           json={"conversation_id": cid, "content": "越权", "model_slug": "groq/gpt-oss-120b"},
+                           json={"conversation_id": cid, "content": "越权", "model_slug": FREE_MODEL},
                            headers=b["w"])
     assert res.status_code == 404

@@ -3,7 +3,7 @@
   "mode": "real-vendor-no-stub",
   "key_masked": "sk-or-…cf9e",
   "key_status": {
-    "label": "sk-or-v1-cb9...f9e",
+    "label": "sk-or-v1-****cf9e",
     "usage_usd": 0,
     "limit_usd": 100,
     "free_model_daily_requests": {

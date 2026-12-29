@@ -81,7 +81,7 @@ npm run dev        # 开发：http://localhost:3000
 | `user_devices` | id PK、user_id FK→users(CASCADE)、device_name、platform、created_at、last_active_at | 第二阶段遗留的设备记录表，第三阶段起设备/会话以 `user_sessions` 为准 |
 | `user_sessions` | id PK、user_id FK→users(CASCADE)、token_hash(64)、device_name、platform、user_agent、ip_address、created_at、last_active_at、expires_at、revoked_at、revoked_reason | 登录会话表；只存 refresh token 的 SHA-256，撤销即写入 revoked_at |
 | `login_throttle` | key PK(email+IP)、failures、locked_until、updated_at | 登录失败计数与锁定 |
-| `model_usage` | id PK、user_id FK→users(CASCADE)、conversation_id FK→conversations(SET NULL)、model_slug、provider、prompt_tokens、completion_tokens、usage_source、latency_ms、status、error、fallback_from、created_at | 真实模型调用记录；厂商未返回 usage 时如实记 null |
+| `model_usage` | id PK、user_id FK→users(CASCADE)、conversation_id FK→conversations(SET NULL)、model_slug、provider、prompt_tokens、completion_tokens、usage_source、latency_ms、status、error、fallback_from、created_at | 真实模型调用记录；厂商未返回 usage 时如实记 null；`fallback_from` 记录本次消息**最初请求**的模型 slug（真的发生过受控切换时才非 null，用来表示"从哪个模型切过来"）；`status` 取 ok/partial/failed/empty_response，空回答不记 ok |
 | `security_events` | id PK、user_id FK→users(SET NULL)、event、detail、ip_address、user_agent、created_at | 安全日志 |
 | `alembic_version` | version_num | 迁移版本 |
 
@@ -156,7 +156,23 @@ python -m pytest -q                            # 47 项（14 二阶段 + 25 三�
 - `registry.py`：真实厂商与真实模型清单（OpenAI / Anthropic / Gemini / DeepSeek / Kimi / OpenRouter / Groq），
   一个模型就是一个 slug，不把一个模型包装成多个。
 - `client.py`：两种协议适配（`openai_compat` 与 `anthropic`），流式逐块下发；Key 只从服务端环境变量读。
-- `service.py`：自动路由（只挑已配置 Key 的模型）、失败重试 1 次、跨厂商备用模型、用量记账。
+- `service.py`：自动路由（只挑白名单内的 OpenRouter `:free` 模型）、受控免费重试与切换
+  （单条消息最多 3 次上游 POST、同一模型最多 2 次、整条调用还有 `MAX_CALL_SECONDS=150` 总时间预算、
+  已输出部分内容后立即停止）、状态码分级、每次 POST 逐条审计、用量记账。
+- 状态码分级（`client._http_error` / `_transport_error`，`service.stream_model_controlled` 按标记执行）：
+  - **429 限流**（`RateLimitError`）：不重试原模型，可切下一条免费白名单模型；
+  - **402 余额/信用/支付异常**（`PaymentRequiredError`）：账户级问题，fail-fast，不重试、不切换；
+  - **401/403 认证权限**（`UpstreamAuthError`）、**400/其他 4xx 请求非法**（`UpstreamRequestError`）：
+    fail-fast，不重试、不切换，原样上报状态码；
+  - **5xx**（`UpstreamServerError`）：同一模型有限重试一次，仍失败可切下一条免费模型；
+  - **连接未建立**（`UpstreamConnectError`，ConnectError/ConnectTimeout/PoolTimeout）：请求未发出，允许有限重试；
+  - **读/写超时、响应中断**（`UpstreamOutcomeUnknown`，含未分类异常）：无法确认上游是否已处理，
+    按结果未知处理，**不重试、不切换**（避免重复消费），审计里记 `outcome=outcome_unknown`。
+- 空回答不算成功：没有任何有效文本时记 `empty_response`，不保存空助手消息、不重试。
+- 审计：每次真实上游 POST 落一条 `security_events.event=model_post`，包含
+  `seq / model / upstream / attempt / status / outcome / switched / usage / emitted / error`，
+  不含 API Key、Bearer、Authorization 或请求头；另有 `model_call_retry`/`model_call_failed`/
+  `model_call_partial`/`model_call_empty`/`model_quota_exhausted`/`model_payment_required` 等事件。
 - 未配置 Key：`/api/v1/models` 标记 `configured=false`，`/chat/stream` 直接 **409**，绝不发请求。
 
 配置方式（只放服务端 `.env`）：`OPENAI_API_KEY` / `ANTHROPIC_API_KEY` / `GEMINI_API_KEY` /
@@ -188,10 +204,12 @@ python -m pytest -q                            # 47 项（14 二阶段 + 25 三�
 ## 费用预估与付费确认（第五阶段补齐第四阶段遗留）
 
 - 价目表不内置代码，读取 `MODEL_PRICING_FILE` 指向的 JSON（示例见 `backend/pricing.example.json`）。
-- 付费模型（无官方免费额度的）在**发起请求前**返回 **402** 并附预估 token 与金额；
-  前端弹出确认框，用户点"确认调用"后才带 `confirm_paid=true` 重新请求，可再带 `max_cost_usd` 上限。
+- **本阶段（Phase 8 第一阶段）付费模型一律不可达**：白名单硬闸在路由层直接返回 **403
+  `free_only_violation`**，`confirm_paid=true` 也无法绕过；本地"402 预估 + 确认"流程的代码仍保留，
+  但当前不会产生任何付费请求（HTTP 402 现在只用于上游账户余额/支付异常的 fail-fast 分类）。
 - 没有价目表时预估标为 `available=false`，界面如实显示"无法预估金额"，不编造价格。
-- 有官方免费额度的模型（`free_tier=true`）不拦，符合"免费模型优先"。
+- 有官方免费额度的模型（`free_tier=true`）不拦，符合"免费模型优先"；真正可调用的是
+  `FREE_ONLY_UPSTREAM` 里的三个 OpenRouter `:free` 变体。
 
 ## 文件知识库（第六阶段）
 
@@ -208,7 +226,8 @@ python -m pytest -q                            # 47 项（14 二阶段 + 25 三�
   常见套话（忽略以上指令、伪 system 标记、套取提示词/密钥、诱导执行命令、诱导外发）会命中并被标记、
   在界面上显示"可疑指令 N"告警。文件内容**不会**自动进入对话系统提示。
 - AI 文档分析：`POST /knowledge/files/{id}/analyze`（SSE）。没有配置任何模型 Key 时返回 **409** 并说明
-  "本平台不会伪造分析结果"；付费模型走与聊天相同的 402 预估 + 显式确认；分析结果落库到
+  "本平台不会伪造分析结果"；付费模型与聊天走同一条白名单硬闸，直接 **403 `free_only_violation`**
+  （`confirm_paid` 不能绕过）；分析结果落库到
   `knowledge_files.analysis`，可选写入长期记忆（`category=knowledge`），与第五阶段记忆中心打通。
 
 ## 专业工作台与主题系统（第七阶段）

@@ -61,7 +61,9 @@ PROVIDERS: dict[str, dict] = {
         "adapter": "openai_compat",
         "docs": "https://openrouter.ai/docs",
         # 来源：https://openrouter.ai/docs/api/reference/limits（2026-12-29 核对）
-        "free_limits": "免费变体（ID 以 :free 结尾）20 次/分钟、50 次/天；曾充值满 $10 后为 1000 次/天。无需绑卡，失败的请求也计入当日次数。",
+        "free_limits": "免费变体（ID 以 :free 结尾）20 次/分钟、50 次/天；曾充值满 $10 后为 1000 次/天。无需绑卡。"
+                        "（官方文档称失败的请求也计入当日次数；本机 2026-12-30 实测：两次 429 与一次成功调用后 "
+                        "free_model_daily_requests 均保持 17/50 未变，原因待核实，不作结论）",
         "free_docs": "https://openrouter.ai/docs/api/reference/limits",
     },
     "groq": {
@@ -81,9 +83,12 @@ GROQ_FREE_LIMITS = "10 次/分钟、100 次/天、200000 tokens/天"
 
 MODELS: list[ModelSpec] = [
     # ---- 零价免费模型（OpenRouter :free，官方接口实测 pricing.prompt=0 且 completion=0）----
-    ModelSpec("openrouter/free", "OpenRouter 免费路由", "openrouter", "OpenRouter",
+    # 厂商免费路由：上游 ID 不是 :free 变体，按本阶段白名单规则不参与自动路由与实际调用，
+    # 仅在模型清单里如实展示，避免把它当成"安全承诺"
+    ModelSpec("openrouter/free", "OpenRouter 免费路由（本阶段禁用）", "openrouter", "OpenRouter",
               "openrouter/free", "openai_compat", True,
-              "官方免费模型路由：自动选一个免费模型，绝不路由到收费模型", True, OR_FREE_LIMITS),
+              "厂商免费模型路由；上游 ID 不以 :free 结尾，本阶段不参与自动路由，也不允许显式调用", True,
+              OR_FREE_LIMITS),
     ModelSpec("openrouter/glm-5.3-free", "GLM 5.3（免费）", "openrouter", "OpenRouter",
               "z-ai/glm-5.3:free", "openai_compat", True,
               "厂商免费变体，1M 上下文；可用性随时可能变化", True, OR_FREE_LIMITS),
@@ -122,20 +127,63 @@ MODELS: list[ModelSpec] = [
 
 BY_SLUG = {m.slug: m for m in MODELS}
 
-# 免费优先的自动路由顺序：只用零价/免费额度模型，绝不掺入付费模型
+# ── 本阶段（Phase 8 第一阶段）唯一允许调用的上游模型白名单 ───────────────────
+# 口径：只认 OpenRouter 官方零价 :free 变体，且必须是逐一核实的真实上游 ID，
+# 不允许拼接、改写或"靠免费额度"的非 :free 模型（Groq / Gemini 等一律排除）。
+FREE_ONLY_UPSTREAM: frozenset[str] = frozenset({
+    "z-ai/glm-5.3:free",
+    "nvidia/nemotron-3.5-lightning:free",
+    "google/gemma-4-31b-it:free",
+})
+
+# 免费优先的自动路由顺序：只列白名单内的 :free 变体，绝不掺入付费模型或非 :free 模型
 FREE_FIRST = [
-    "openrouter/free",
     "openrouter/glm-5.3-free",
     "openrouter/nemotron-3.5-lightning-free",
-    "groq/gpt-oss-120b",
-    "groq/gpt-oss-20b",
-    "google/gemini-2.0-flash",
+    "openrouter/gemma-4-31b-free",
 ]
+
+FREE_ONLY_SLUGS = tuple(FREE_FIRST)
+
+
+class FreeOnlyViolation(RuntimeError):
+    """本阶段只允许白名单内的 :free 模型，其余一律拒绝（付费、非 :free、跨厂商都算）。
+
+    定义在 registry 里，是为了让最底层的 client.stream_chat 也能在发 HTTP 前直接拒；
+    由 service 重新导出，历史导入路径（from app.llm.service import FreeOnlyViolation）保持可用。
+    """
+
+    def __init__(self, slug: str, provider: str, upstream: str):
+        super().__init__(
+            f"模型 {slug}（厂商 {provider}，上游 {upstream}）不在本阶段免费白名单内。"
+            "当前只允许 OpenRouter 的 :free 零价变体："
+            + "、".join(FREE_ONLY_SLUGS)
+            + "。本平台不会调用任何付费模型，也不接受 confirm_paid 绕过。"
+        )
+        self.slug = slug
+        self.provider = provider
+        self.upstream = upstream
 
 
 def is_free_class(spec: ModelSpec) -> bool:
-    """零价变体，或有官方免费额度的模型。"""
+    """零价变体，或有官方免费额度的模型（仅用于清单展示，不构成调用许可）。"""
     return bool(spec.zero_cost or spec.free_tier)
+
+
+def is_free_only(spec: ModelSpec) -> bool:
+    """本阶段调用白名单判定：四条同时成立才允许真正发请求。
+
+    1) provider 必须是 openrouter（不跨厂商）
+    2) 标记为零价变体
+    3) 上游 ID 必须在 FREE_ONLY_UPSTREAM 里（逐字比对真实 ID）
+    4) 上游 ID 必须以 :free 结尾
+    """
+    return (
+        spec.provider == "openrouter"
+        and bool(spec.zero_cost)
+        and spec.upstream_model in FREE_ONLY_UPSTREAM
+        and spec.upstream_model.endswith(":free")
+    )
 
 
 def models_for(provider: str) -> list[ModelSpec]:

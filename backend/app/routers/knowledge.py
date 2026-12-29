@@ -5,7 +5,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from fastapi import APIRouter, File, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, File, HTTPException, Query, Request, UploadFile, status
 from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy import or_, select
 from starlette.concurrency import run_in_threadpool
@@ -28,15 +28,19 @@ from app.knowledge.service import (
     search,
     untrusted_block,
 )
-from app.llm.client import ModelNotConfigured
+from app.llm.client import ModelNotConfigured, UpstreamError
 from app.llm.pricing import estimate_cost
-from app.llm.registry import PROVIDERS
-from app.llm.service import PartialStreamError, build_messages, pick_model, record_usage, stream_with_fallback
+from app.llm.registry import BY_SLUG, FREE_ONLY_SLUGS, PROVIDERS
+from app.llm.service import (
+    CallTrace, FreeOnlyViolation, ModelCallBudgetExceeded, PartialStreamError, audit_posts,
+    build_messages, failure_info, pick_model, record_usage, stream_model_controlled,
+)
 from app.memory.extractor import Candidate
 from app.memory.service import save_candidate
 from app.models import KnowledgeFile
 from app.routers.models import _paid
 from app.schemas import KnowledgeAnalyzeIn
+from app.sessions import log_event
 
 router = APIRouter(prefix="/api/v1/knowledge", tags=["knowledge"])
 
@@ -231,7 +235,8 @@ def delete_file(file_id: int, db: DbSession, user: CurrentUser):
 
 
 @router.post("/files/{file_id}/analyze")
-async def analyze_file(payload: KnowledgeAnalyzeIn, file_id: int, db: DbSession, user: CurrentUser):
+async def analyze_file(payload: KnowledgeAnalyzeIn, file_id: int, request: Request, db: DbSession,
+                       user: CurrentUser):
     row = _own(db, user.id, file_id)
     if row.status != "ready" or not row.text_content:
         raise HTTPException(status.HTTP_409_CONFLICT, "这份文件没有可用文本，无法分析（可能是扫描件）")
@@ -240,6 +245,14 @@ async def analyze_file(payload: KnowledgeAnalyzeIn, file_id: int, db: DbSession,
         route = pick_model(payload.model_slug, "document")
     except KeyError:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "未知的模型标识")
+    except FreeOnlyViolation as exc:
+        # 与主聊天同一条硬闸：白名单以外的模型一律拒绝，confirm_paid 也不能绕过
+        log_event(db, "free_only_blocked", request, user.id, f"{exc.slug} <- {exc.upstream}")
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            detail={"type": "free_only_violation", "message": str(exc), "model": exc.slug,
+                    "upstream": exc.upstream, "allowed": list(FREE_ONLY_SLUGS)},
+        )
     except ModelNotConfigured as exc:
         raise HTTPException(status.HTTP_409_CONFLICT, str(exc))
 
@@ -280,36 +293,77 @@ async def analyze_file(payload: KnowledgeAnalyzeIn, file_id: int, db: DbSession,
     async def gen():
         started = time.monotonic()
         parts: list[str] = []
-        failure: str | None = None
-        active = spec
+        fail: dict | None = None
         usage_p, usage_c, usage_src = None, None, "missing"
         yield f"data: {json.dumps({'type': 'meta', 'file': row.filename, 'model': spec.slug, 'label': spec.label, 'injection_flags': flags, 'paid': paid, 'estimate_usd': estimate['usd'] if paid else 0}, ensure_ascii=False)}\n\n"
+        # 生产策略：受控免费重试/切换（≤3 次 POST、同一模型 ≤2 次、绝不切付费模型）
+        trace = CallTrace()
+        announced = spec.slug
         try:
-            async for chunk, used in stream_with_fallback(spec, messages):
-                if used.slug != active.slug:
-                    active = used
-                    yield f"data: {json.dumps({'type': 'meta', 'model': used.slug, 'label': used.label, 'fallback_from': spec.slug, 'notice': f'{spec.label} 失败，已切换 {used.label}'}, ensure_ascii=False)}\n\n"
+            async for chunk in stream_model_controlled(spec, messages, trace):
+                if trace.used_slug and trace.used_slug != announced:
+                    announced = trace.used_slug
+                    used = BY_SLUG[announced]
+                    yield f"data: {json.dumps({'type': 'meta', 'file': row.filename, 'model': used.slug, 'label': used.label, 'fallback_from': spec.slug, 'posts': trace.posts, 'switched': True, 'notice': f'{spec.label} 调用失败，已受控切换到同为免费的 {used.label}'}, ensure_ascii=False)}\n\n"
                 if chunk.delta:
                     parts.append(chunk.delta)
                     yield f"data: {json.dumps({'type': 'delta', 'text': chunk.delta}, ensure_ascii=False)}\n\n"
                 if chunk.done:
                     usage_p, usage_c, usage_src = chunk.usage.prompt_tokens, chunk.usage.completion_tokens, chunk.usage.source
-        except PartialStreamError as exc:
-            failure = f"上游在输出过程中中断（保留已生成内容，未重试）：{exc}"
+        except (PartialStreamError, UpstreamError, ModelCallBudgetExceeded) as exc:
+            fail = failure_info(exc)
+        except FreeOnlyViolation as exc:
+            fail = failure_info(exc)
         except ModelNotConfigured as exc:
-            failure = str(exc)
-        except Exception as exc:  # noqa: BLE001
-            failure = f"模型调用失败：{exc}"
+            fail = failure_info(exc)
+        except Exception as exc:  # noqa: BLE001 - 兜底：不重试、不切换，如实报错
+            fail = failure_info(exc)
 
         text = "".join(parts)
         latency = int((time.monotonic() - started) * 1000)
+        used_spec = trace.spec or spec
+        switched_from = trace.switched_from if used_spec.slug != spec.slug else None
+        # 空回答：没有任何有效文本也没有异常 → 不得当成功，不写入 analysis，也不重试
+        empty = False
+        if not text and fail is None:
+            empty = True
+            fail = {
+                "kind": "empty_response", "status": None,
+                "message": "模型返回了空回答（没有任何有效文本），本次未写入分析结果，也不会自动重试。",
+            }
+        if fail and not text:
+            usage_status = "empty_response" if empty else "failed"
+        elif fail:
+            usage_status = "partial"
+        else:
+            usage_status = "ok"
 
         # 流式响应的依赖会话可能在生成器执行期间被关闭，落库统一用独立会话，避免跨会话 refresh 报错
         saved_memory = None
         session = SessionLocal()
         try:
-            record_usage(session, user.id, None, active, usage_p, usage_c, usage_src, latency,
-                         "partial" if failure else "ok", failure, None)
+            # 每次真实上游 POST 一条追踪记录（序号/模型/状态码/结果/切换/usage/是否已输出）
+            audit_posts(session, request, user.id, trace)
+            record_usage(session, user.id, None, used_spec, usage_p, usage_c, usage_src, latency,
+                         usage_status, fail["message"] if fail else None, switched_from)
+            if trace.failures:
+                # 重试/切换审计：模型、尝试次数、失败原因摘要（不含 Key/请求头/文档正文）
+                log_event(session, "model_call_retry", request, user.id,
+                          f"{spec.slug} -> {used_spec.slug} {trace.summary()[:200]}")
+            if fail and fail["kind"] == "rate_limited":
+                # 额度类失败单独记一条，便于和普通上游错误区分
+                log_event(session, "model_quota_exhausted", request, user.id,
+                          f"{used_spec.slug} posts={trace.posts} {fail['message'][:120]}")
+            if fail and fail["kind"] == "payment_required":
+                # 账户级余额/支付问题：单独事件，区别于限流与普通 5xx
+                log_event(session, "model_payment_required", request, user.id,
+                          f"{used_spec.slug} posts={trace.posts} {fail['message'][:120]}")
+            if fail:
+                event = "model_call_partial" if (fail and text) else (
+                    "model_call_empty" if empty else "model_call_failed")
+                # 失败审计：只记模型标识、错误类型与截断后的错误，不记 Key、请求头或文档正文
+                log_event(session, event, request, user.id,
+                          f"{used_spec.slug} {fail['kind']} posts={trace.posts} {fail['message'][:100]}")
             if text:
                 fresh = session.get(KnowledgeFile, file_id)
                 if fresh is not None and fresh.user_id == user.id:
@@ -330,9 +384,9 @@ async def analyze_file(payload: KnowledgeAnalyzeIn, file_id: int, db: DbSession,
             session.close()
 
         yield f"data: {json.dumps({'type': 'usage', 'prompt_tokens': usage_p, 'completion_tokens': usage_c, 'source': usage_src, 'latency_ms': latency, 'memory': saved_memory, 'injection_flags': flags}, ensure_ascii=False)}\n\n"
-        if failure:
-            yield f"data: {json.dumps({'type': 'warning', 'message': failure}, ensure_ascii=False)}\n\n"
-        yield f"data: {json.dumps({'type': 'done', 'partial': bool(failure)}, ensure_ascii=False)}\n\n"
+        if fail:
+            yield f"data: {json.dumps({'type': 'warning', 'message': fail['message'], 'error_type': fail['kind'], 'status': fail['status']}, ensure_ascii=False)}\n\n"
+        yield f"data: {json.dumps({'type': 'done', 'partial': bool(fail and text), 'posts': trace.posts, 'switched': bool(switched_from)}, ensure_ascii=False)}\n\n"
 
     return StreamingResponse(gen(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})

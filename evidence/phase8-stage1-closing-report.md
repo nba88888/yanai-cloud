@@ -1,5 +1,11 @@
 # Phase 8 第一阶段·收尾验收报告（2026-12-29 21:00–22:05）
 
+> 【历史快照】本报告写于 2026-12-29 旧 Key 阶段。此后已发生：旧 Key 撤销、新 Key 封箱入库、
+> 白名单三轮加固、旧的重试/跨厂商备用整体删除，后按产品策略改为白名单内受控重试与切换（单条消息最多 3 次 POST）。
+> 2026-12-30 第三轮又加入状态码分级（429 可切、402/401/403/400 fail-fast、5xx 与连接失败有限重试、
+> 读/写超时按结果未知不重试不切换）、150 秒整链时间预算、空回答记 empty_response、每次 POST 一条 model_post 审计。
+> 文中提到的「可切换备用」与当时的错误文案已不代表当前代码，以最新代码与测试为准。
+
 版本：v0.7.0 基线 + Phase 8 第一阶段
 分支：phase8/free-models（远端已同步，未合并 main）
 最新提交：85027f4（此后本报告的提交见文末）
@@ -8,7 +14,7 @@
 ## 一、旧 Key 状态：仍有效，未撤销（需你处理）
 
   结论：截至 20:56 实测，旧 Key 仍能通过 OpenRouter 鉴权，说明尚未在控制台删除
-  证据：GET https://openrouter.ai/api/v1/key → HTTP 200，label sk-or-v1-cb9...f9e，usage_usd 0
+  证据：GET https://openrouter.ai/api/v1/key → HTTP 200，label sk-or-v1-****cf9e，usage_usd 0
   风险：该 Key 明文出现过在聊天里，建议到 openrouter.ai/settings/keys 删除并新建
 
 ## 二、新 Key：尚未配置（等你给密文）
@@ -24,7 +30,7 @@
         与 Python `cryptography` 的 OAEP(SHA1) 互通
   解密脚本：`/home/user/.yanai-secrets/unseal.py`，只把明文写进 backend/.env（chmod 600），
         输出仅掩码（形如 sk-or-v1-T****0000），不打印、不落日志、不写 Git
-  自测：用假串 "sk-or-v1-TESTONLY-..." 走完整链路 → 加密 684 字节密文 → 解密 → 掩码写入临时文件 →
+  自测：用假串 "sk-or-v1-****TEST" 走完整链路 → 加密 684 字节密文 → 解密 → 掩码写入临时文件 →
         校验通过；临时文件已删除
   拒绝条件：解出的内容不以 sk-or-v1- 开头、长度异常或含空格时，脚本直接拒绝写入（fail-closed）
 
@@ -102,7 +108,7 @@
 ## 九、Git 与工作区保护（盘点，未做任何破坏性操作）
 
   Key 从未进入 Git
-  证据：`git log --all -S "sk-or-v1-cb9c"` 空结果；`git check-ignore -v backend/.env` 命中 .gitignore
+  证据：`git log --all -S "sk-or-v1-（旧 Key 前缀，已脱敏）"` 空结果；`git check-ignore -v backend/.env` 命中 .gitignore
 
   两个 worktree 各自独立
   证据：yan-ai-cloud（16111d9，phase8/agents-digital-human，未提交改动保持原样）

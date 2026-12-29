@@ -23,9 +23,12 @@
 ## 2. 安全边界（代码层强制）
 
 - `Service.pick_model` 自动路由只遍历 `FREE_FIRST`；全部未配置时抛 `ModelNotConfigured`，不静默降级到付费。
-- `backup_for` 只在同级内切换：付费模型返回 None（付费失败绝不自动换厂商换模型）；免费模型只在 FREE_FIRST 内换另一家。
-- `client.stream_chat`：免费类模型收到 429/402 抛 `FreeQuotaError`，消息固定包含"本平台不会自动切换到任何收费模型"。
-- `free=False` 的付费模型仍需显式确认（`routers/models.py` 用 `is_free_class` 判定）。
+- 旧的跨厂商备用入口已删除（`backup_for`/`stream_with_fallback` 不存在），改为白名单内的受控策略（2026-12-30 第三轮修订）：一条用户消息最多 3 次上游 POST、同一模型最多 2 次、整链 `MAX_CALL_SECONDS=150` 总时间预算；已输出部分内容后立即停止；总次数到上限即停，任何路径都切不到付费模型。
+- 状态码分级（`client._http_error` / `_transport_error`）：429 → `RateLimitError`（不重试原模型、可切下一条免费模型）；402 → `PaymentRequiredError`（账户级，fail-fast，不重试不切换）；401/403 → `UpstreamAuthError`、400/其他 4xx → `UpstreamRequestError`（fail-fast，原样上报状态码）；5xx → `UpstreamServerError`（同模型有限重试一次）；ConnectError/ConnectTimeout → `UpstreamConnectError`（请求未发出，可有限重试）；ReadTimeout/WriteTimeout/响应中断 → `UpstreamOutcomeUnknown`（结果未知，不重试不切换）。
+- 空回答不记成功：`status=empty_response`，不保存空助手消息、不重试。
+- 每次真实上游 POST 落一条 `security_events.event=model_post`：`seq/model/upstream/attempt/status/outcome/switched/usage/emitted/error`，不含 Key 与请求头。
+- 历史记录说明：本文档第 4 节里 2026-12-29 的真实 429 观测与当时文案（`FreeQuotaError`）属当时真实输出，保留原文不改写；当前代码已按上述分级重写。
+- `free=False` 的付费模型在本阶段不可达：白名单硬闸先返回 403；确认流程代码保留但放不出付费请求。
 - `Usage.source` 初值由 `provider` 改为 `missing`：上游未返回 usage 时如实标记，token 记 None，不伪造。
 
 ## 3. 自动化测试
@@ -36,19 +39,24 @@
 PATH=<venv>/bin:$PATH python -m pytest -q tests
 ```
 
-结果：`91 passed, 6 warnings in 158.23s`（exit=0）
+结果：`91 passed, 6 warnings in 158.23s`（exit=0）——这是 2026-12-29 当时的记录。
+
+> 2026-12-30 第三轮修正（状态码分级/结果未知/空回答/逐 POST 审计）后的最新全量结果：
+> `170 passed, 0 failed, 0 skipped in 198.63s`（日志 `/tmp/p8_round4_pytest.log`），
+> 其中 `test_phase8_free_only_whitelist.py` 68 项、`test_phase8_free_models.py` 17 项。
+> 本轮所有模型请求都打到本地 stub（127.0.0.1:8899），真实厂商请求 0 次。
 
 - 基线收集数 82 项（`--ignore=tests/test_phase8_free_models.py` collect-only = 82）
 - 新增 9 项（`test_phase8_free_models.py`）：
   1. 模型目录标注零价/免费额度/付费
   2. 注册表不变量：FREE_FIRST 全为免费类且与付费集不相交
   3. 自动路由即便存在付费 Key 也只选免费模型
-  4. `backup_for` 不跨到付费
+  4. 自动备用入口已删除（`backup_for` 不再存在）
   5. 真实流式（本地 stub HTTP/SSE）+ 落库（usage 37/12，roles 各 1）
   6. 多轮 3 轮共 6 条消息，上下文连贯
-  7. 限流（429）明确报错、不切付费（fallback 若有只能落在免费类）
+  7. 限流（429）不重试原模型，只在白名单内受控切换一次，总 POST ≤3
   8. 无 usage 时标 `source=missing` 且 token 为 None
-  9. 付费模型未确认仍返回 402
+  9. 付费模型（无论是否确认）一律 403 free_only_violation
 
 附带修复：`conftest.py` 的 TRUNCATE 加 10s `lock_timeout` + 清理残留 idle in transaction 连接后重试，
 解决历史遗留连接阻塞导致的 setup 锁超时（非放宽断言）。

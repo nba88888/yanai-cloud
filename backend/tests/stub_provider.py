@@ -4,6 +4,7 @@
 """
 
 import json
+import re
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -17,30 +18,56 @@ class _Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):  # 安静
         return
 
+    def _fail(self, status: int, message: str) -> None:
+        payload = json.dumps({"error": {"message": message, "code": status}},
+                             ensure_ascii=False).encode()
+        self.send_response(status)
+        self.send_header("content-type", "application/json")
+        self.send_header("content-length", str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
+
     def do_POST(self):
         length = int(self.headers.get("content-length") or 0)
         body = json.loads(self.rfile.read(length) or b"{}")
         model = body.get("model", "")
+        body_text = json.dumps(body, ensure_ascii=False)
         LAST_REQUESTS.append(body)
 
-        if "[QUOTA]" in json.dumps(body, ensure_ascii=False):
+        # 指定状态码（402/401/403/400/500 等）：用于验证状态码分级与 fail-fast
+        forced = re.search(r"\[HTTP:(\d{3})\]", body_text)
+        if forced:
+            status = int(forced.group(1))
+            self._fail(status, f"stub forced HTTP {status}")
+            return
+
+        if "[QUOTA]" in body_text:
             # 模拟免费额度耗尽：OpenRouter 风格 429，用于验证"明确报错且不切付费"
-            self.send_response(429)
-            payload = json.dumps({"error": {"message": "free model daily limit reached", "code": 429}},
-                                 ensure_ascii=False).encode()
-            self.send_header("content-type", "application/json")
-            self.send_header("content-length", str(len(payload)))
+            self._fail(429, "free model daily limit reached")
+            return
+
+        # 只对指定上游模型 429：用于验证"429 不重试原模型、可切下一条免费模型后成功"
+        one = re.search(r"\[QUOTA_ONE:([^\]]+)\]", body_text)
+        if one and model == one.group(1):
+            self._fail(429, "free model daily limit reached")
+            return
+
+        if "[EMPTY]" in body_text:
+            # 200 但没有任何内容块：用于验证"空回答不得记成功、不得重试"
+            self.send_response(200)
+            self.send_header("content-type", "text/event-stream")
+            self.send_header("cache-control", "no-cache")
+            self.send_header("connection", "close")
             self.end_headers()
-            self.wfile.write(payload)
+            usage = {"id": "chatcmpl-stub", "model": model, "choices": [],
+                     "usage": {"prompt_tokens": 21, "completion_tokens": 0}}
+            self.wfile.write(f"data: {json.dumps(usage)}\n\n".encode())
+            self.wfile.write(b"data: [DONE]\n\n")
+            self.wfile.flush()
             return
 
         if model == "gpt-4o-mini":  # 故意全失败，用来触发备用模型
-            self.send_response(500)
-            self.send_header("content-type", "application/json")
-            payload = b'{"error":"stub upstream failure"}'
-            self.send_header("content-length", str(len(payload)))
-            self.end_headers()
-            self.wfile.write(payload)
+            self._fail(500, "stub upstream failure")
             return
 
         if "[ABORT]" in json.dumps(body, ensure_ascii=False):
