@@ -11,7 +11,8 @@ Next.js + TypeScript 前端、Python FastAPI 后端、PostgreSQL 数据库。当
 - API：FastAPI 0.115.6 + SQLAlchemy 2.0 + Alembic
 - 数据库：PostgreSQL（本地开发用系统安装的 14/16，生产建议 16）
 - 鉴权：bcrypt 密码哈希 + JWT（Bearer）
-- 推理：由服务端模型适配层接云端 API；**不在本地跑大模型**（本阶段尚未接入模型）
+- 推理：由服务端模型适配层调用云端 API；**不在本地跑大模型**。本阶段只允许三个 OpenRouter `:free`
+  零价模型（见"模型接入"），其余模型一律 403
 
 ## 目录
 
@@ -129,7 +130,7 @@ npm run dev        # 开发：http://localhost:3000
 cd backend
 source .venv/bin/activate
 python -m compileall -q app tests migrations   # 编译检查
-python -m pytest -q                            # 47 项（14 二阶段 + 25 三阶段 + 8 四阶段模型层）
+python -m pytest -q                            # 178 项（实测通过，需本地 Postgres 测试库 yanai_test）
 ```
 
 测试使用独立库 `yanai_test`（见 `tests/conftest.py`，可用 `TEST_DATABASE_URL` 覆盖），每次会话开始会
@@ -154,8 +155,14 @@ python -m pytest -q                            # 47 项（14 二阶段 + 25 三�
 统一适配层在 `backend/app/llm/`：
 
 - `registry.py`：真实厂商与真实模型清单（OpenAI / Anthropic / Gemini / DeepSeek / Kimi / OpenRouter / Groq），
-  一个模型就是一个 slug，不把一个模型包装成多个。
+  一个模型就是一个 slug，不把一个模型包装成多个。**清单是"能力描述"，不等于"可调用"**：
+  当前唯一可调用集合是 `FREE_ONLY_UPSTREAM` 的三个 OpenRouter `:free` 变体——
+  `z-ai/glm-5.3:free`、`nvidia/nemotron-3.5-lightning:free`、`google/gemma-4-31b-it:free`；
+  其它任何模型（含 `openrouter/free`、Groq/Gemini 免费额度、显式付费模型）在路由层即 403，不发 HTTP。
 - `client.py`：两种协议适配（`openai_compat` 与 `anthropic`），流式逐块下发；Key 只从服务端环境变量读。
+  **结束标记是成功判据**：`openai_compat` 必须收到 `[DONE]`、`anthropic` 必须收到 `message_stop`
+  才产出 `done=True`；EOF 提前结束（上游断开/网关截断）一律按响应中断处理（`UpstreamOutcomeUnknown`），
+  不产出 `done=True`，不伪装成功。
 - `service.py`：自动路由（只挑白名单内的 OpenRouter `:free` 模型）、受控免费重试与切换
   （单条消息最多 3 次上游 POST、同一模型最多 2 次、整条调用还有 `MAX_CALL_SECONDS=150` 总时间预算、
   已输出部分内容后立即停止）、状态码分级、每次 POST 逐条审计、用量记账。
@@ -175,9 +182,9 @@ python -m pytest -q                            # 47 项（14 二阶段 + 25 三�
   `model_call_partial`/`model_call_empty`/`model_quota_exhausted`/`model_payment_required` 等事件。
 - 未配置 Key：`/api/v1/models` 标记 `configured=false`，`/chat/stream` 直接 **409**，绝不发请求。
 
-配置方式（只放服务端 `.env`）：`OPENAI_API_KEY` / `ANTHROPIC_API_KEY` / `GEMINI_API_KEY` /
-`DEEPSEEK_API_KEY` / `MOONSHOT_API_KEY` / `OPENROUTER_API_KEY` / `GROQ_API_KEY`。
-可用 `*_BASE_URL` 指向代理网关。
+配置方式（只放服务端 `.env`）：本阶段只需 `OPENROUTER_API_KEY`（其余厂商 Key 即使配置了也不会被选中）。
+`*_BASE_URL` 只在 `ENVIRONMENT` 为 development/dev/test/testing 且指向本机回环时才生效，
+生产/缺失/拼错的环境一律 fail-closed 走官方 HTTPS，避免把 Key 发到第三方网关。
 
 费用：平台**不内置价格表**，只记录真实 token 数，避免给出未经核实的金额。
 
@@ -255,8 +262,11 @@ python -m pytest -q                            # 47 项（14 二阶段 + 25 三�
 
 ## 当前边界（未实现，勿当成已完成）
 
-- 模型适配层已实现并用本地真实 SSE 服务验证；**厂商真实调用尚未验证**，因为还没有任何厂商 API Key。
-  当前运行环境 `configured_count=0`，界面全部显示"未连接"，此时发消息只保存到云端。
+- 模型适配层已用本地真实 SSE 服务（stub）做全量回归；**厂商真实调用只验证过三个 `:free` 成员自身**：
+  `nvidia/nemotron-3.5-lightning:free` 曾真实返回 200 并完成一次问答，
+  `z-ai/glm-5.3:free` 与 `google/gemma-4-31b-it:free` 实测为 429（每日免费额度受限），
+  证据见 `evidence/free-model-live-20261229-121322.json`。未配置 Key 时 `configured_count=0`，
+  界面如实显示"未连接"，此时发消息只保存到云端。
 - 邮箱验证码、找回密码尚未实现（无 SMTP 凭据）。
 - 模型自动路由目前是静态优先级表，不是基于效果的动态评测。
 - 设备管理已完成（列表/远程退出/退出其他/全部退出/5 台上限），`user_devices` 是第二阶段遗留表，未删除但不再作为设备来源。

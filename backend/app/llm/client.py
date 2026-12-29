@@ -308,6 +308,10 @@ async def stream_chat(spec: ModelSpec, messages: list[dict], timeout: float = 90
                     raise _http_error(res.status_code, detail)
                 usage = Usage(source="missing")  # 厂商没给 usage 就保持 missing，绝不冒充 provider
                 raw_model = None
+                # 只有真正看到协议规定的结束标记才算正常结束：
+                # openai_compat 必须收到 [DONE]，anthropic 必须收到 message_stop。
+                # EOF 提前结束（上游断开/网关截断）一律按响应中断处理，不得伪装成功。
+                finished = False
                 async for line in res.aiter_lines():
                     if not line:
                         continue
@@ -332,6 +336,7 @@ async def stream_chat(spec: ModelSpec, messages: list[dict], timeout: float = 90
                             if u.get("output_tokens") is not None:
                                 usage.completion_tokens = u["output_tokens"]
                         elif evt.get("type") == "message_stop":
+                            finished = True
                             break
                     else:
                         if line.startswith("data:"):
@@ -339,6 +344,7 @@ async def stream_chat(spec: ModelSpec, messages: list[dict], timeout: float = 90
                         else:
                             data = line.strip()
                         if data == "[DONE]":
+                            finished = True
                             break
                         try:
                             evt = json.loads(data)
@@ -355,6 +361,10 @@ async def stream_chat(spec: ModelSpec, messages: list[dict], timeout: float = 90
                             usage.prompt_tokens = u.get("prompt_tokens")
                             usage.completion_tokens = u.get("completion_tokens")
                             usage.source = "provider"
+                if not finished:
+                    # 上游已经返回 200 并发出了内容，但在结束标记前关闭：结果未知，可能已计费
+                    mark = "message_stop" if spec.adapter == "anthropic" else "[DONE]"
+                    raise UpstreamOutcomeUnknown(None, f"{spec.adapter} 流在 {mark} 之前结束（EOF）")
                 yield StreamChunk(usage=usage, done=True, raw_model=raw_model if spec.adapter == "openai_compat" else None)
     except httpx.HTTPError as exc:
         raise _transport_error(exc) from exc

@@ -52,6 +52,12 @@ class _Handler(BaseHTTPRequestHandler):
             self._fail(429, "free model daily limit reached")
             return
 
+        # Anthropic 原生协议端点：/v1/messages（用于验证 message_stop 结束标记）
+        is_anthropic = self.path.split("?")[0].rstrip("/").endswith("/messages")
+        if is_anthropic:
+            self._anthropic(body, body_text)
+            return
+
         if "[EMPTY]" in body_text:
             # 200 但没有任何内容块：用于验证"空回答不得记成功、不得重试"
             self.send_response(200)
@@ -84,6 +90,20 @@ class _Handler(BaseHTTPRequestHandler):
             self.connection.close()
             return
 
+        if "[OPENAI_EOF_PARTIAL]" in body_text:
+            # 有内容但缺 [DONE]：干净 EOF，验证"截断不得伪装成功"
+            payload = b"".join(
+                f'data: {json.dumps({"choices": [{"delta": {"content": p}}]}, ensure_ascii=False)}\n\n'.encode()
+                for p in ["前半段", "没说完"]
+            )
+            self._send_sse(payload)
+            return
+
+        if "[OPENAI_EOF_EMPTY]" in body_text:
+            # 200 但一个内容块也没有、也不发 [DONE]：干净 EOF
+            self._send_sse(b"")
+            return
+
         self.send_response(200)
         self.send_header("content-type", "text/event-stream")
         self.send_header("cache-control", "no-cache")
@@ -105,6 +125,44 @@ class _Handler(BaseHTTPRequestHandler):
             self.wfile.write(f"data: {json.dumps(usage)}\n\n".encode())
         self.wfile.write(b"data: [DONE]\n\n")
         self.wfile.flush()
+
+
+    def _send_sse(self, payload: bytes) -> None:
+        """发一段确定的 SSE 正文后干净关闭连接（content-length 精确，客户端看到的是正常 EOF）。"""
+        self.send_response(200)
+        self.send_header("content-type", "text/event-stream")
+        self.send_header("cache-control", "no-cache")
+        self.send_header("content-length", str(len(payload)))
+        self.send_header("connection", "close")
+        self.end_headers()
+        if payload:
+            self.wfile.write(payload)
+        self.wfile.flush()
+
+    def _anthropic(self, body: dict, body_text: str) -> None:
+        """Anthropic 原生流：正常以 message_stop 结束；两个 EOF 变体不带结束标记。"""
+
+        def evt(obj: dict) -> bytes:
+            return f"event: {obj['type']}\ndata: {json.dumps(obj, ensure_ascii=False)}\n\n".encode()
+
+        start = evt({"type": "message_start", "message": {
+            "id": "msg_stub", "type": "message", "role": "assistant",
+            "model": body.get("model", ""), "usage": {"input_tokens": 23}}})
+        delta1 = evt({"type": "content_block_delta", "index": 0,
+                      "delta": {"type": "text_delta", "text": "前半段"}})
+        delta2 = evt({"type": "content_block_delta", "index": 0,
+                      "delta": {"type": "text_delta", "text": "后半段"}})
+        stop = evt({"type": "message_stop"})
+
+        if "[ANTHROPIC_EOF_EMPTY]" in body_text:
+            self._send_sse(b"")
+            return
+        if "[ANTHROPIC_EOF_PARTIAL]" in body_text:
+            self._send_sse(start + delta1)
+            return
+        self._send_sse(start + delta1 + delta2 +
+                       evt({"type": "message_delta", "delta": {"stop_reason": "end_turn"},
+                            "usage": {"output_tokens": 8}}) + stop)
 
 
 def start(port: int = 8899) -> ThreadingHTTPServer:
