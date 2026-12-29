@@ -1,0 +1,40 @@
+=== 浏览器验收日志（Chromium headless + puppeteer-core，真实页面 DOM）===
+
+--- 1) 流式渲染取证（MutationObserver，模型 nemotron-3.5-lightning-free）---
+login: 200
+picked: Nemotron 3.5 Lightning（免费）
+{
+  "mutations": 25,
+  "distinctLens": 1,
+  "first10": [
+    65
+  ],
+  "last5": [
+    65
+  ]
+}
+answer: 我是盐AI，一个专为中文用户设计的专业AI工作台助手。我可以协助处理文本创作、代码开发、知识查询等任务，提供准确、直接的中文支持。
+
+--- 2) 限流提示取证（模型 glm-5.3-free 真实 429）---
+login: 200
+picked: GLM 5.3（免费）
+{
+  "hit": [
+    "免费额度",
+    "收费模型",
+    "限流",
+    "429",
+    "切换"
+  ]
+}
+上下文: 盐 | 盐AI | YAN AI WORKSPACE | 新建对话 | 工作空间 | AI 对话 | 模型中心 | 长期记忆 | 文件与知识库 | 文档 | 智能体中心 | Windows 电脑助手 | 使用统计 | 设置中心 | 收起 | 最近对话 | 新对话 | 新对话 | 新对话 | browser-check2@example.com | AI 对话 · 云端工作台 · PostgreSQL 已接入 | 已连接 5 个模型 | 浏览器验收2 | 免费额度已用完或触发限流（HTTP 429）。本平台不会自动切换到任何收费模型；请稍后重试（免费额度按天重置），或显式选择其他模型。上游原文：{"error":{"message":"Provider returned error","code":429,"metadata
+
+--- 3) SSE 分片时序对比（直连 8000 vs 经 Next 代理 3000）---
+
+--- 4) SSE 分片时序对比原始输出（tools/proxy-stream-probe.py）---
+{
+  "direct":            {"chunks": 4, "first_at_s": 14.46, "last_at_s": 14.48, "spread_s": 0.02, "all_same_instant": true},
+  "via_next_proxy":    {"chunks": 3, "first_at_s": 7.66,  "last_at_s": 7.66,  "spread_s": 0.0,  "all_same_instant": true}
+}
+结论：分片在协议层存在（后端 aiter_lines 逐行转发），但上游免费模型把整段回答一次性吐出，
+      所以无论是直连后端还是经 Next 代理，各 delta 都在 0.02 秒内同时到达。
