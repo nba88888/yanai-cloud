@@ -5,8 +5,9 @@ import {
   BrainCircuit, ChevronDown, FolderOpen, History, Loader2, LogOut, Monitor, Paperclip, Plus,
   Send, Settings2, ShieldCheck, Smartphone, Sparkles, Trash2, Bot, KeyRound, X, Cpu, Activity,
 } from "lucide-react";
+import MemoryCenter from "@/components/MemoryCenter";
 import {
-  ApiError, api, streamChat,
+  ApiError, api, streamChat, type PaymentRequired,
   type Conversation, type Message, type ModelCatalog, type Session, type UsageSummary, type User,
 } from "@/lib/api";
 
@@ -46,6 +47,9 @@ export default function Home() {
   const [streamText, setStreamText] = useState<string | null>(null);
   const [streamModel, setStreamModel] = useState<string | null>(null);
   const [usage, setUsage] = useState<UsageSummary | null>(null);
+  const [memoryOpen, setMemoryOpen] = useState(false);
+  const [paidAsk, setPaidAsk] = useState<PaymentRequired | null>(null);
+  const paidResolver = useRef<((ok: boolean) => void) | null>(null);
 
   // 设置中心：设备管理 / 修改密码
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -238,37 +242,63 @@ export default function Home() {
       } as Message]);
       let acc = "";
       let failure: string | null = null;
-      setStreamText("");
-      await streamChat(id, value, modelSlug, {
-        onMeta: (meta) => {
-          setStreamModel(meta.label);
-          if (meta.notice) setNotice(meta.notice);
-        },
-        onDelta: (text) => {
-          acc += text;
-          setStreamText(acc);
-        },
-        onUsage: (u) => {
-          if (u.prompt_tokens !== null || u.completion_tokens !== null) {
-            setNotice(`本次用量：输入 ${u.prompt_tokens ?? "—"} / 输出 ${u.completion_tokens ?? "—"} tokens，耗时 ${u.latency_ms} ms`);
-          }
-        },
-        onWarning: (message) => setNotice(message),
-        onError: (message) => {
-          failure = message;
-          setError(message);
-        },
-        onDone: () => undefined,
-      });
-      if (acc) {
-        setMessages((prev) => [...prev, {
-          id: -Date.now(), conversation_id: id!, role: "assistant", content: acc,
-          model_slug: null, created_at: new Date().toISOString(),
-        } as Message]);
+      let confirmPaid = false;
+      let maxCostUsd: number | undefined;
+      let paymentAsk: PaymentRequired | null = null;
+
+      for (let attempt = 0; attempt < 2; attempt++) {
+        acc = "";
+        failure = null;
+        setStreamText("");
+        await streamChat(id, value, modelSlug, {
+          onMeta: (meta) => {
+            setStreamModel(meta.label);
+            const usedMem = meta.memory_used?.length ?? 0;
+            const extra = usedMem > 0 ? `已调用 ${usedMem} 条长期记忆` : "本次未命中长期记忆";
+            setNotice(`${extra}${meta.notice ? " · " + meta.notice : ""}`);
+          },
+          onDelta: (text) => {
+            acc += text;
+            setStreamText(acc);
+          },
+          onUsage: (u) => {
+            const saved = u.memory_saved?.length ?? 0;
+            const parts: string[] = [];
+            if (u.prompt_tokens !== null || u.completion_tokens !== null) {
+              parts.push(`本次用量：输入 ${u.prompt_tokens ?? "—"} / 输出 ${u.completion_tokens ?? "—"} tokens，耗时 ${u.latency_ms} ms`);
+            }
+            if (saved > 0) parts.push(`新增 ${saved} 条长期记忆`);
+            if (u.memory_count) parts.push(`注入 ${u.memory_count} 条记忆`);
+            if (parts.length) setNotice(parts.join(" · "));
+          },
+          onWarning: (message) => setNotice(message),
+          onError: (message) => {
+            failure = message;
+            setError(message);
+          },
+          onPaymentRequired: (info) => { paymentAsk = info; },
+          onDone: () => undefined,
+        }, { confirmPaid, maxCostUsd });
+
+        if (!paymentAsk) break;
+        // 付费模型：先展示预估金额，用户明确点确认后才发起请求
+        setStreamText(null);
+        const info = paymentAsk as PaymentRequired;
+        const ok = await new Promise<boolean>((resolve) => {
+          paidResolver.current = resolve;
+          setPaidAsk(info);
+        });
+        setPaidAsk(null);
+        if (!ok) {
+          setNotice(`已取消付费模型 ${info.label} 的调用，没有发出任何付费请求。`);
+          setStreamText(null);
+          setStreamModel(null);
+          return;
+        }
+        confirmPaid = true;
+        maxCostUsd = info.estimate.usd ?? undefined;
+        paymentAsk = null;
       }
-      if (failure && !acc) setMessages((prev) => prev.filter((m) => m.id >= 0 || m.role !== "user"));
-      setStreamText(null);
-      setStreamModel(null);
       await Promise.all([loadConversations(), loadUsage()]);
     } catch (err) {
       reportError(err, "消息发送失败");
@@ -425,7 +455,11 @@ export default function Home() {
         <div className="sideLabel">工作空间</div>
         <div className="sideItem"><Sparkles size={16} /><span>AI 助手</span></div>
         <div className="sideItem"><FolderOpen size={16} /><span>文件与知识库</span></div>
-        <div className="sideItem"><History size={16} /><span>长期记忆</span></div>
+        <div className={`sideItem ${memoryOpen ? "active" : ""}`} role="button" tabIndex={0}
+             onClick={() => setMemoryOpen(true)}
+             onKeyDown={(e) => { if (e.key === "Enter") setMemoryOpen(true); }}>
+          <History size={16} /><span>长期记忆</span>
+        </div>
         <div className="sideItem"><Bot size={16} /><span>智能体</span></div>
         <div className="sideBottom">
           <button className="settingsButton" onClick={() => openSettings("devices")} aria-label="账号与设备管理">
@@ -669,6 +703,40 @@ export default function Home() {
                 </div>
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      <MemoryCenter
+        open={memoryOpen}
+        onClose={() => setMemoryOpen(false)}
+        onAuthError={handleAuthError}
+        onToast={(text) => setNotice(text)}
+      />
+
+      {paidAsk && (
+        <div className="paidOverlay" role="dialog" aria-label="付费模型费用确认">
+          <div className="paidCard">
+            <h3>付费模型调用确认</h3>
+            <p>{paidAsk.message}</p>
+            <dl className="paidFacts">
+              <dt>模型</dt><dd>{paidAsk.label}（{paidAsk.model}）</dd>
+              <dt>预估输入</dt><dd>{paidAsk.estimate.input_tokens} tokens</dd>
+              <dt>预估输出</dt><dd>{paidAsk.estimate.output_tokens} tokens</dd>
+              <dt>预估费用</dt><dd>
+                {paidAsk.estimate.available && paidAsk.estimate.usd !== null
+                  ? `约 $${paidAsk.estimate.usd.toFixed(6)}（${paidAsk.estimate.note}）`
+                  : `无法预估金额：${paidAsk.estimate.note}`}
+              </dd>
+            </dl>
+            <div className="paidActions">
+              <button className="ghostButton" onClick={() => { paidResolver.current?.(false); paidResolver.current = null; }}>
+                取消，不产生费用
+              </button>
+              <button className="primaryButton" onClick={() => { paidResolver.current?.(true); paidResolver.current = null; }}>
+                确认调用
+              </button>
+            </div>
           </div>
         </div>
       )}

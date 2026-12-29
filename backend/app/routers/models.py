@@ -9,6 +9,11 @@ from app.models import ModelUsage
 router = APIRouter(prefix="/api/v1", tags=["models"])
 
 
+def _paid(spec) -> bool:
+    """有官方免费额度的模型按"免费优先"处理；其余一律视为付费，需确认。"""
+    return not spec.free_tier
+
+
 @router.get("/models")
 def list_models(user: CurrentUser):
     catalog = model_catalog()

@@ -18,7 +18,8 @@ os.environ.setdefault("SECRET_KEY", "test-secret-key-0123456789abcdef0123456789a
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 
 ALL_TABLES = (
-    "users, conversations, messages, user_devices, user_sessions, login_throttle, security_events"
+    "users, conversations, messages, user_devices, user_sessions, login_throttle, security_events, "
+    "model_usage, memories, memory_settings, memory_audit"
 )
 
 

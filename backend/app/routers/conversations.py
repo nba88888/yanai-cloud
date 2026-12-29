@@ -5,6 +5,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
 from app.deps import CurrentUser, DbSession
+from app.memory.extractor import extract_candidates
+from app.memory.service import save_from_message
 from app.models import Conversation, Message
 from app.schemas import (
     ConversationCreate,
@@ -84,8 +86,16 @@ def create_message(conversation_id: int, body: MessageCreate, user: CurrentUser,
     db.commit()
     db.refresh(msg)
     db.refresh(conv)
+
+    candidates = extract_candidates(body.content)
+    saved = save_from_message(db, user.id, conv.id, msg.id, body.content, candidates)
+    notice = NO_MODEL_NOTICE
+    if saved:
+        notice += f" 同时从这条消息里识别出 {len(saved)} 条长期记忆候选。"
+
     return MessageWriteResult(
         message=MessageOut.model_validate(msg),
         conversation_updated_at=conv.updated_at,
-        notice=NO_MODEL_NOTICE,
+        notice=notice,
+        memories=saved,
     )

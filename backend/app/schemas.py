@@ -87,6 +87,7 @@ class MessageWriteResult(BaseModel):
     message: MessageOut
     conversation_updated_at: datetime
     notice: str
+    memories: list[dict] = []
 
 
 class DbHealth(BaseModel):
@@ -101,3 +102,35 @@ class ChatStreamIn(BaseModel):
     content: str = Field(min_length=1, max_length=20000)
     model_slug: str | None = Field(default="auto", max_length=80)
     task: str | None = Field(default=None, max_length=24)
+    # 付费模型必须显式确认；max_cost_usd 用于"接受不超过这个金额"的确认
+    confirm_paid: bool = False
+    max_cost_usd: float | None = Field(default=None, ge=0)
+
+
+
+
+class MemoryCreateIn(BaseModel):
+    category: str = Field(pattern="^(core|preference|project|experience|knowledge|task)$")
+    title: str = Field(min_length=1, max_length=120)
+    content: str = Field(min_length=1, max_length=4000)
+    importance: int = Field(default=3, ge=1, le=5)
+
+
+class MemoryUpdateIn(BaseModel):
+    category: str | None = Field(default=None, pattern="^(core|preference|project|experience|knowledge|task)$")
+    title: str | None = Field(default=None, min_length=1, max_length=120)
+    content: str | None = Field(default=None, min_length=1, max_length=4000)
+    importance: int | None = Field(default=None, ge=1, le=5)
+
+
+class MemoryMergeIn(BaseModel):
+    ids: list[int] = Field(min_length=2, max_length=10)
+    target_id: int
+    title: str | None = Field(default=None, max_length=120)
+    content: str | None = Field(default=None, max_length=4000)
+
+
+class MemorySettingsIn(BaseModel):
+    auto_memory_enabled: bool | None = None
+    sensitive_auto_save: bool | None = None
+    max_inject_chars: int | None = Field(default=None, ge=200, le=4000)

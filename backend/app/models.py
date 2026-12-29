@@ -156,3 +156,73 @@ class ModelUsage(Base):
     error: Mapped[str | None] = mapped_column(String(255), nullable=True)
     fallback_from: Mapped[str | None] = mapped_column(String(80), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+MEMORY_CATEGORIES = ("core", "preference", "project", "experience", "knowledge", "task")
+
+
+class Memory(Base):
+    """长期记忆：真实入库，可检索、编辑、合并、删除。"""
+
+    __tablename__ = "memories"
+    __table_args__ = (
+        Index("ix_memories_user_status_category", "user_id", "status", "category"),
+        Index("ix_memories_user_updated", "user_id", "updated_at"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    category: Mapped[str] = mapped_column(String(16), nullable=False)
+    title: Mapped[str] = mapped_column(String(120), nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    importance: Mapped[int] = mapped_column(nullable=False, default=3)  # 1..5
+    source_type: Mapped[str] = mapped_column(String(16), nullable=False, default="auto")  # auto/manual/merged
+    source_conversation_id: Mapped[int | None] = mapped_column(
+        ForeignKey("conversations.id", ondelete="SET NULL"), nullable=True
+    )
+    source_message_id: Mapped[int | None] = mapped_column(
+        ForeignKey("messages.id", ondelete="SET NULL"), nullable=True
+    )
+    source_excerpt: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    confidence: Mapped[float] = mapped_column(nullable=False, default=0.6)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="active")
+    # active / pending_consent（敏感待授权）/ archived
+    sensitive: Mapped[bool] = mapped_column(nullable=False, default=False)
+    sensitive_kind: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    merged_count: Mapped[int] = mapped_column(nullable=False, default=0)
+    retrieval_count: Mapped[int] = mapped_column(nullable=False, default=0)
+    last_retrieved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+
+class MemorySetting(Base):
+    """每个账号的自动记忆开关与敏感信息策略。"""
+
+    __tablename__ = "memory_settings"
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    auto_memory_enabled: Mapped[bool] = mapped_column(nullable=False, default=True)
+    sensitive_auto_save: Mapped[bool] = mapped_column(nullable=False, default=False)
+    max_inject_chars: Mapped[int] = mapped_column(nullable=False, default=1200)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+
+class MemoryAudit(Base):
+    """记忆操作审计：谁在什么时候改了什么。"""
+
+    __tablename__ = "memory_audit"
+    __table_args__ = (Index("ix_memory_audit_user_created", "user_id", "created_at"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
+    memory_id: Mapped[int | None] = mapped_column(nullable=True)
+    action: Mapped[str] = mapped_column(String(32), nullable=False)
+    detail: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)

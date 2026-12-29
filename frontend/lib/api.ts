@@ -66,12 +66,54 @@ export type UsageSummary = {
   cost_note: string;
   model_count: number;
 };
+export type MemoryCategory = "core" | "preference" | "project" | "experience" | "knowledge" | "task";
+export type MemoryItem = {
+  id: number;
+  category: MemoryCategory;
+  category_label: string;
+  title: string;
+  content: string;
+  importance: number;
+  status: "active" | "pending_consent" | "archived";
+  sensitive: boolean;
+  sensitive_kind: string | null;
+  source_type: string;
+  source_conversation_id: number | null;
+  source_message_id: number | null;
+  source_excerpt: string | null;
+  confidence: number;
+  merged_count: number;
+  retrieval_count: number;
+  last_retrieved_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+export type MemoryListResult = {
+  memories: MemoryItem[];
+  total: number;
+  counts_by_category: Partial<Record<MemoryCategory, number>>;
+  pending_consent: number;
+};
+export type MemorySettings = {
+  auto_memory_enabled: boolean;
+  sensitive_auto_save: boolean;
+  max_inject_chars: number;
+  updated_at: string;
+};
+export type MemorySettingsResult = {
+  settings: MemorySettings;
+  categories: { key: MemoryCategory; label: string }[];
+};
+export type MemoryAuditItem = { id: number; memory_id: number | null; action: string; detail: string | null; created_at: string };
+export type PaymentEstimate = { available: boolean; usd: number | null; input_tokens: number; output_tokens: number; note: string; source: string | null };
+export type PaymentRequired = { type: "payment_required"; message: string; model: string; label: string; estimate: PaymentEstimate; requires: string };
 export type StreamHandler = {
-  onMeta?: (meta: { model: string; label: string; fallback_from: string | null; notice?: string }) => void;
+  onMeta?: (meta: { model: string; label: string; fallback_from: string | null; notice?: string; memory_used?: { id: number; title: string }[] }) => void;
   onDelta?: (text: string) => void;
-  onUsage?: (usage: { prompt_tokens: number | null; completion_tokens: number | null; latency_ms: number }) => void;
+  onUsage?: (usage: { prompt_tokens: number | null; completion_tokens: number | null; latency_ms: number; memory_count?: number; memory_saved?: { action: string; title: string; status: string }[] }) => void;
   onWarning?: (message: string) => void;
   onError?: (message: string) => void;
+  onPaymentRequired?: (info: PaymentRequired) => void;
   onDone?: () => void;
 };
 
@@ -220,6 +262,27 @@ export const api = {
     request<Conversation>("/api/v1/conversations", { method: "POST", body: JSON.stringify({ title }) }),
   getConversation: (id: number) => request<ConversationDetail>(`/api/v1/conversations/${id}`),
   deleteConversation: (id: number) => request<void>(`/api/v1/conversations/${id}`, { method: "DELETE" }),
+  listMemories: (params: { category?: string; q?: string; status?: string; limit?: number } = {}) => {
+    const qs = new URLSearchParams();
+    Object.entries(params).forEach(([k, v]) => { if (v !== undefined && v !== "" && v !== null) qs.set(k, String(v)); });
+    const tail = qs.toString();
+    return request<MemoryListResult>(`/api/v1/memory${tail ? `?${tail}` : ""}`);
+  },
+  createMemory: (body: { category: string; title: string; content: string; importance?: number }) =>
+    request<MemoryItem>("/api/v1/memory", { method: "POST", body: JSON.stringify(body) }),
+  getMemory: (id: number) => request<MemoryItem & { source: { conversation_id: number | null; message_id: number | null; excerpt: string | null } }>(`/api/v1/memory/${id}`),
+  updateMemory: (id: number, body: { title?: string; content?: string; category?: string; importance?: number }) =>
+    request<MemoryItem>(`/api/v1/memory/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+  deleteMemory: (id: number) => request<{ deleted: number; ok: boolean }>(`/api/v1/memory/${id}`, { method: "DELETE" }),
+  mergeMemories: (ids: number[], target_id: number) =>
+    request<MemoryItem>("/api/v1/memory/merge", { method: "POST", body: JSON.stringify({ ids, target_id }) }),
+  approveMemory: (id: number) => request<{ ok: boolean; status: string; memory?: MemoryItem }>(`/api/v1/memory/${id}/approve`, { method: "POST" }),
+  rejectMemory: (id: number) => request<{ deleted: number; ok: boolean }>(`/api/v1/memory/${id}/reject`, { method: "POST" }),
+  memorySettings: () => request<MemorySettingsResult>("/api/v1/memory/settings"),
+  updateMemorySettings: (body: { auto_memory_enabled?: boolean; sensitive_auto_save?: boolean; max_inject_chars?: number }) =>
+    request<MemorySettings>("/api/v1/memory/settings", { method: "PATCH", body: JSON.stringify(body) }),
+  memoryAudit: () => request<MemoryAuditItem[]>("/api/v1/memory/audit"),
+  previewRetrieve: (q: string) => request<{ query: string; injected_chars: number; memory_count: number; used: { id: number; title: string }[]; context: string }>(`/api/v1/memory/retrieve?q=${encodeURIComponent(q)}`),
   sendMessage: (id: number, content: string) =>
     request<MessageWriteResult>(`/api/v1/conversations/${id}/messages`, {
       method: "POST",
@@ -233,12 +296,17 @@ export async function streamChat(
   content: string,
   modelSlug: string,
   handlers: StreamHandler,
+  opts: { confirmPaid?: boolean; maxCostUsd?: number } = {},
 ): Promise<void> {
   const res = await fetch(`${BASE}/api/v1/chat/stream`, {
     method: "POST",
     credentials: "include",
     headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken() },
-    body: JSON.stringify({ conversation_id: conversationId, content, model_slug: modelSlug }),
+    body: JSON.stringify({
+      conversation_id: conversationId, content, model_slug: modelSlug,
+      confirm_paid: opts.confirmPaid ?? false,
+      max_cost_usd: opts.maxCostUsd ?? null,
+    }),
   });
 
   if (!res.ok || !res.body) {
@@ -246,7 +314,12 @@ export async function streamChat(
     let message = `模型调用失败（HTTP ${res.status}）`;
     try {
       const parsed = JSON.parse(text);
-      if (typeof parsed.detail === "string") message = parsed.detail;
+      if (res.status === 402 && parsed.detail && parsed.detail.type === "payment_required") {
+        handlers.onPaymentRequired?.(parsed.detail as PaymentRequired);
+        return;
+      }
+      if (parsed.detail && typeof parsed.detail === "object" && parsed.detail.message) message = parsed.detail.message;
+      else if (typeof parsed.detail === "string") message = parsed.detail;
     } catch {
       /* 保留默认提示 */
     }

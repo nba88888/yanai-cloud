@@ -57,19 +57,32 @@ def build_messages(system_prompt: str | None, history: list[dict]) -> list[dict]
     return msgs
 
 
+class PartialStreamError(RuntimeError):
+    """已经开始向用户输出内容后上游中断：绝不再重试/切换，避免重复或混合回复。"""
+
+    def __init__(self, message: str, emitted_chars: int):
+        super().__init__(message)
+        self.emitted_chars = emitted_chars
+
+
 async def stream_with_fallback(
     spec: ModelSpec, messages: list[dict], attempts: int = 2
 ) -> AsyncIterator[tuple[StreamChunk, ModelSpec]]:
-    """主模型失败自动重试一次；仍失败且有备用模型则切换，并在事件里说明。"""
+    """主模型失败时：还没输出过内容就重试/切换备用；已输出过内容则直接抛 PartialStreamError。"""
     last_error: Exception | None = None
+    emitted = 0
     for attempt in range(attempts):
         try:
             async for chunk in stream_chat(spec, messages):
+                if chunk.delta:
+                    emitted += len(chunk.delta)
                 yield chunk, spec
             return
         except ModelNotConfigured:
             raise
-        except (UpstreamError, Exception) as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
+            if emitted > 0:
+                raise PartialStreamError(str(exc), emitted) from exc
             last_error = exc
             if attempt + 1 < attempts:
                 continue

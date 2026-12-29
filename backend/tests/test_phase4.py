@@ -104,7 +104,8 @@ def test_upstream_failure_switches_to_backup_model(db_session, user_factory):
     cid = _new_conv(user)
     # gpt-4o-mini 在 stub 里固定 500 → 重试后切到备用（groq 已配置）
     events = _stream(user["client"], user["w"],
-                     {"conversation_id": cid, "content": "备用模型测试", "model_slug": "openai/gpt-4o-mini"})
+                     {"conversation_id": cid, "content": "备用模型测试", "model_slug": "openai/gpt-4o-mini",
+                      "confirm_paid": True})
     meta_events = [e for e in events if e["type"] == "meta"]
     assert any(m.get("fallback_from") == "openai/gpt-4o-mini" for m in meta_events)
     assert "自动切换" in (meta_events[-1].get("notice") or "")

@@ -8,6 +8,9 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
+LAST_REQUESTS: list[dict] = []
+
+
 class _Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -18,6 +21,7 @@ class _Handler(BaseHTTPRequestHandler):
         length = int(self.headers.get("content-length") or 0)
         body = json.loads(self.rfile.read(length) or b"{}")
         model = body.get("model", "")
+        LAST_REQUESTS.append(body)
 
         if model == "gpt-4o-mini":  # 故意全失败，用来触发备用模型
             self.send_response(500)
@@ -26,6 +30,20 @@ class _Handler(BaseHTTPRequestHandler):
             self.send_header("content-length", str(len(payload)))
             self.end_headers()
             self.wfile.write(payload)
+            return
+
+        if "[ABORT]" in json.dumps(body, ensure_ascii=False):
+            # 真实分块编码，先成功发两块，然后不发结束块直接断连接 → 客户端中途报错
+            self.send_response(200)
+            self.send_header("content-type", "text/event-stream")
+            self.send_header("transfer-encoding", "chunked")
+            self.send_header("connection", "close")
+            self.end_headers()
+            for piece in ["前半段", "还没说完"]:
+                payload = f'data: {json.dumps({"choices": [{"delta": {"content": piece}}]}, ensure_ascii=False)}\n\n'.encode()
+                self.wfile.write(f"{len(payload):x}\r\n".encode() + payload + b"\r\n")
+                self.wfile.flush()
+            self.connection.close()
             return
 
         self.send_response(200)

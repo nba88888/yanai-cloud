@@ -6,12 +6,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.auth_cookies import CSRFMiddleware
 from app.config import settings
 from app.db import SessionLocal, ping
-from app.routers import auth, chat, conversations, health, models as models_router, sessions as sessions_router
+from app.routers import auth, chat, conversations, health, memory, models as models_router, sessions as sessions_router
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("yanai")
 
-app = FastAPI(title=settings.app_name, version="0.3.0")
+app = FastAPI(title=settings.app_name, version="0.5.0")
 
 # CORS 只放行配置里明确列出的来源，不使用 *
 app.add_middleware(
@@ -28,12 +28,13 @@ app.include_router(auth.router)
 app.include_router(sessions_router.router)
 app.include_router(models_router.router)
 app.include_router(chat.router)
+app.include_router(memory.router)
 app.include_router(conversations.router)
 
 
 @app.get("/api/v1")
 def api_root():
-    return {"name": "盐AI", "version": "0.4.0", "stage": "phase4-model-layer", "auth": "httpOnly-cookie"}
+    return {"name": "盐AI", "version": "0.5.0", "stage": "phase5-long-term-memory", "auth": "httpOnly-cookie"}
 
 
 @app.on_event("startup")
