@@ -1,0 +1,58 @@
+{
+  "checked_at": "2026-12-29T12:03:03.972325+00:00",
+  "mode": "real-vendor-no-stub",
+  "key_masked": "(未配置)",
+  "key_status": {
+    "error": "OPENROUTER_API_KEY 未配置"
+  },
+  "prompt": "用两句话介绍你自己，并说明你是哪个模型。",
+  "runs": [
+    {
+      "slug": "openrouter/glm-5.3-free",
+      "upstream_model": "z-ai/glm-5.3:free",
+      "ok": false,
+      "chars": 0,
+      "text": "",
+      "usage": {
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "source": "missing"
+      },
+      "raw_model": null,
+      "latency_ms": 0,
+      "error": "ModelNotConfigured: OpenRouter 未配置 API Key（服务端环境变量 OPENROUTER_API_KEY），该模型暂不可用"
+    },
+    {
+      "slug": "openrouter/nemotron-3.5-lightning-free",
+      "upstream_model": "nvidia/nemotron-3.5-lightning:free",
+      "ok": false,
+      "chars": 0,
+      "text": "",
+      "usage": {
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "source": "missing"
+      },
+      "raw_model": null,
+      "latency_ms": 0,
+      "error": "ModelNotConfigured: OpenRouter 未配置 API Key（服务端环境变量 OPENROUTER_API_KEY），该模型暂不可用"
+    },
+    {
+      "slug": "openrouter/free",
+      "upstream_model": "openrouter/free",
+      "ok": false,
+      "chars": 0,
+      "text": "",
+      "usage": {
+        "prompt_tokens": null,
+        "completion_tokens": null,
+        "source": "missing"
+      },
+      "raw_model": null,
+      "latency_ms": 0,
+      "error": "ModelNotConfigured: OpenRouter 未配置 API Key（服务端环境变量 OPENROUTER_API_KEY），该模型暂不可用"
+    }
+  ],
+  "verdict": "real_call_failed",
+  "note": "usage.source=missing 表示厂商未返回 usage，已如实标记，未伪造 token 数。"
+}
