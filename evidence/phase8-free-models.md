@@ -65,3 +65,68 @@ PATH=<venv>/bin:$PATH python -m pytest -q tests
 ## 5. 费用
 
 0 元。未创建付费账户、未绑卡、未开启自动充值、未调用任何付费模型。
+
+---
+
+# 追加：真实厂商调用与端到端验收（2026-12-29 20:13–20:23）
+
+前置修复：`app/__init__.py` 加 `load_dotenv()`，`app/config.py` 同时加载。
+原因：`api_key_for` 直接读 `os.environ`，而 `app.llm.client` 不导入 `app.config`，
+结果 `.env` 里的厂商 Key 在 `tools/free-model-live-check.py` 这类入口下读不到（实测三次
+`ModelNotConfigured`）。修复后同一命令即可生效；已存在的真实环境变量优先级更高，不覆盖部署注入值。
+
+## 1. 真实厂商调用（无 stub）
+
+命令：`cd backend && python ../tools/free-model-live-check.py`
+证据：`evidence/free-model-live-20261229-121322.json`
+
+  openrouter/glm-5.3-free
+  结论：上游临时限流 429，我方抛 FreeQuotaError，文案含"本平台不会自动切换到任何收费模型"，未落到付费
+  证据：`z-ai/glm-5.3:free is temporarily rate-limited upstream`
+
+  openrouter/nemotron-3.5-lightning-free
+  结论：真实返回 232 字英文自我介绍，usage prompt 34 / completion 763，source=provider
+  证据：文本"I'm Nemotron, a large language model developed by NVIDIA…"，耗时 13538ms
+
+## 2. 端到端（真实 SSE + 多轮 + 落库 + 记账）
+
+命令：`cd backend && python ../tools/e2e-free-chat-real.py`（打 127.0.0.1:8010 上真实运行的服务）
+证据：`evidence/e2e-free-chat-real.json`
+
+  SSE 流式
+  结论：三轮分别 15 / 7 / 5 个 delta 片段，逐段到达，非一次性整包
+  证据：checks.sse_delta_rounds = 3
+
+  真实文本
+  结论：三轮全部有真实回答；第二轮原样复述第一轮提问，证明上下文真实传递
+  证据：轮2 回答"用一句话介绍你自己，并说明你是哪个厂商的模型。"
+
+  落库
+  结论：会话内 6 条消息（3 轮 × 用户+助手）
+  证据：checks.db_messages = 6
+
+  用量记账
+  结论：/api/v1/usage/summary 显示 6 次调用、prompt 874 / completion 9411、平均 45876ms
+  证据：by_model 第一条即 openrouter/nemotron-3.5-lightning-free
+
+  厂商侧免费额度
+  结论：free_model_daily_requests used=7 / limit=50 / remaining=43，usage_usd=0，is_free_tier=true
+  证据：GET https://openrouter.ai/api/v1/key 实时返回
+
+## 3. 前端
+
+  TypeScript
+  结论：`npx tsc --noEmit` 无输出，exit=0
+
+  next build
+  结论：`npx next build` 成功，4/4 静态页生成，首页 First Load JS 112 kB
+  证据：Compiled successfully / Generating static pages (4/4)
+
+## 4. 全量测试（带真实 .env）
+
+命令：`pytest -q tests`
+结果：91 passed, 6 warnings, 151.44s, exit=0
+
+## 5. 费用
+
+usage_usd = 0。未绑卡、未充值、未调用付费模型；7 次请求全部打 `:free` 零价条目。

@@ -1,0 +1,240 @@
+{
+  "base": "http://127.0.0.1:8010",
+  "model": "openrouter/nemotron-3.5-lightning-free",
+  "turns": [
+    {
+      "round": 1,
+      "prompt": "用一句话介绍你自己，并说明你是哪个厂商的模型。",
+      "text": "作为盐AI，我是由 NVIDIA 的研究人员训练的中文大语言模型，专注于提供专业的 AI 工作台协助。",
+      "meta": {
+        "type": "meta",
+        "model": "openrouter/nemotron-3.5-lightning-free",
+        "label": "Nemotron 3.5 Lightning（免费）",
+        "provider": "OpenRouter",
+        "fallback_from": null,
+        "paid": false,
+        "estimate_usd": 0,
+        "zero_cost": true,
+        "free_limits": "20 次/分钟、50 次/天（未充值）",
+        "memory_used": [],
+        "memory_injected_chars": 0
+      },
+      "usage": {
+        "type": "usage",
+        "prompt_tokens": 80,
+        "completion_tokens": 724,
+        "source": "provider",
+        "latency_ms": 119065,
+        "memory_count": 0,
+        "memory_saved": [
+          {
+            "action": "created",
+            "id": 1,
+            "category": "core",
+            "category_label": "核心记忆",
+            "title": "作为盐AI，我是由 NVIDIA 的研究人员训练的中文大语言模型，专注于提供专业…",
+            "status": "active"
+          }
+        ]
+      },
+      "errors": [],
+      "done": true,
+      "chunks": 15
+    },
+    {
+      "round": 2,
+      "prompt": "刚才我问你的第一个问题是什么？请原样复述。",
+      "text": "用一句话介绍你自己，并说明你是哪个厂商的模型。",
+      "meta": {
+        "type": "meta",
+        "model": "openrouter/nemotron-3.5-lightning-free",
+        "label": "Nemotron 3.5 Lightning（免费）",
+        "provider": "OpenRouter",
+        "fallback_from": null,
+        "paid": false,
+        "estimate_usd": 0,
+        "zero_cost": true,
+        "free_limits": "20 次/分钟、50 次/天（未充值）",
+        "memory_used": [],
+        "memory_injected_chars": 0
+      },
+      "usage": {
+        "type": "usage",
+        "prompt_tokens": 153,
+        "completion_tokens": 664,
+        "source": "provider",
+        "latency_ms": 8464,
+        "memory_count": 0,
+        "memory_saved": []
+      },
+      "errors": [],
+      "done": true,
+      "chunks": 7
+    },
+    {
+      "round": 3,
+      "prompt": "把上面两轮的内容压成 10 个字以内的一句话。",
+      "text": "盐AI介绍，明确出处。",
+      "meta": {
+        "type": "meta",
+        "model": "openrouter/nemotron-3.5-lightning-free",
+        "label": "Nemotron 3.5 Lightning（免费）",
+        "provider": "OpenRouter",
+        "fallback_from": null,
+        "paid": false,
+        "estimate_usd": 0,
+        "zero_cost": true,
+        "free_limits": "20 次/分钟、50 次/天（未充值）",
+        "memory_used": [],
+        "memory_injected_chars": 0
+      },
+      "usage": {
+        "type": "usage",
+        "prompt_tokens": 205,
+        "completion_tokens": 2915,
+        "source": "provider",
+        "latency_ms": 50952,
+        "memory_count": 0,
+        "memory_saved": []
+      },
+      "errors": [],
+      "done": true,
+      "chunks": 5
+    }
+  ],
+  "checks": {
+    "sse_delta_rounds": 3,
+    "real_text_all_rounds": true,
+    "no_errors": true,
+    "db_messages": 6,
+    "all_models_are_free_slug": [
+      "openrouter/nemotron-3.5-lightning-free"
+    ]
+  },
+  "conversation_id": 4,
+  "messages": [
+    {
+      "id": 8,
+      "role": "user",
+      "len": 23,
+      "model_slug": null
+    },
+    {
+      "id": 9,
+      "role": "assistant",
+      "len": 51,
+      "model_slug": null
+    },
+    {
+      "id": 10,
+      "role": "user",
+      "len": 21,
+      "model_slug": null
+    },
+    {
+      "id": 11,
+      "role": "assistant",
+      "len": 23,
+      "model_slug": null
+    },
+    {
+      "id": 12,
+      "role": "user",
+      "len": 23,
+      "model_slug": null
+    },
+    {
+      "id": 13,
+      "role": "assistant",
+      "len": 11,
+      "model_slug": null
+    }
+  ],
+  "usage_summary": {
+    "by_model": [
+      {
+        "model_slug": "openrouter/nemotron-3.5-lightning-free",
+        "calls": 6,
+        "prompt_tokens": 874,
+        "completion_tokens": 9411,
+        "avg_latency_ms": 45876
+      }
+    ],
+    "recent": [
+      {
+        "model_slug": "openrouter/nemotron-3.5-lightning-free",
+        "provider": "openrouter",
+        "status": "ok",
+        "prompt_tokens": 205,
+        "completion_tokens": 2915,
+        "usage_source": "provider",
+        "latency_ms": 50952,
+        "fallback_from": null,
+        "created_at": "2026-12-29T20:18:48.491785+08:00",
+        "error": null
+      },
+      {
+        "model_slug": "openrouter/nemotron-3.5-lightning-free",
+        "provider": "openrouter",
+        "status": "ok",
+        "prompt_tokens": 153,
+        "completion_tokens": 664,
+        "usage_source": "provider",
+        "latency_ms": 8464,
+        "fallback_from": null,
+        "created_at": "2026-12-29T20:17:57.517273+08:00",
+        "error": null
+      },
+      {
+        "model_slug": "openrouter/nemotron-3.5-lightning-free",
+        "provider": "openrouter",
+        "status": "ok",
+        "prompt_tokens": 80,
+        "completion_tokens": 724,
+        "usage_source": "provider",
+        "latency_ms": 119065,
+        "fallback_from": null,
+        "created_at": "2026-12-29T20:17:48.978359+08:00",
+        "error": null
+      },
+      {
+        "model_slug": "openrouter/nemotron-3.5-lightning-free",
+        "provider": "openrouter",
+        "status": "ok",
+        "prompt_tokens": 204,
+        "completion_tokens": 3822,
+        "usage_source": "provider",
+        "latency_ms": 62514,
+        "fallback_from": null,
+        "created_at": "2026-12-29T20:15:45.840998+08:00",
+        "error": null
+      },
+      {
+        "model_slug": "openrouter/nemotron-3.5-lightning-free",
+        "provider": "openrouter",
+        "status": "ok",
+        "prompt_tokens": 152,
+        "completion_tokens": 429,
+        "usage_source": "provider",
+        "latency_ms": 9761,
+        "fallback_from": null,
+        "created_at": "2026-12-29T20:14:43.276566+08:00",
+        "error": null
+      },
+      {
+        "model_slug": "openrouter/nemotron-3.5-lightning-free",
+        "provider": "openrouter",
+        "status": "ok",
+        "prompt_tokens": 80,
+        "completion_tokens": 857,
+        "usage_source": "provider",
+        "latency_ms": 24502,
+        "fallback_from": null,
+        "created_at": "2026-12-29T20:14:33.434755+08:00",
+        "error": null
+      }
+    ],
+    "cost_note": "费用按各厂商价目表计算；平台不内置价格表，避免给出未经核实的金额，只记录真实 token 数。",
+    "model_count": 13
+  }
+}

@@ -1,8 +1,13 @@
 import logging
 import secrets
 
+from dotenv import load_dotenv
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# 厂商 Key 由 app.llm.client.api_key_for 直接读 os.environ，因此 .env 必须先注入进程环境；
+# 已存在的真实环境变量优先级更高（load_dotenv 默认不覆盖），不会把部署注入的值改掉。
+load_dotenv()
 
 logger = logging.getLogger("yanai.config")
 
