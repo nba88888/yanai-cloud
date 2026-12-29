@@ -22,7 +22,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models import Source
+from app.models import KnowledgeFile, Source
 from app.truthfulness.policy import (
     SOURCE_KINDS,
     SOURCE_STATUSES,
@@ -181,6 +181,20 @@ def _reject_unverifiable_status(source_status: str) -> str:
     return source_status
 
 
+def ensure_file_owned(db: Session, user_id: int, file_id: int | None) -> int | None:
+    """来源只能关联本人文件：跨用户或不存在一律拒绝，且不区分两种情况（避免探测存在性）。"""
+    if file_id is None:
+        return None
+    if not isinstance(file_id, int) or file_id <= 0:
+        raise SourceValidationError("file_id 非法")
+    owner = db.execute(
+        select(KnowledgeFile.user_id).where(KnowledgeFile.id == file_id)
+    ).scalar_one_or_none()
+    if owner is None or owner != user_id:
+        raise SourceValidationError("file_id 不存在或不属于当前账号")
+    return file_id
+
+
 def build_source(user_id: int, payload: SourcePayload, *, now: datetime | None = None) -> Source:
     """构造（不落库）一条来源，含 expires_at 物化与 date_unknown。"""
     kind = _validate_kind(payload.kind)
@@ -224,7 +238,11 @@ def build_source(user_id: int, payload: SourcePayload, *, now: datetime | None =
 def create_source(
     db: Session, user_id: int, payload: SourcePayload, *, now: datetime | None = None
 ) -> Source:
-    """写一条本人来源；同 owner 同 URL 重复 → 409（唯一索引兜底 + 预检给友好错误）。"""
+    """写一条本人来源；同 owner 同 URL 重复 → 409（唯一索引兜底 + 预检给友好错误）。
+
+    file_id 必须属于当前用户，禁止跨用户关联文件。
+    """
+    ensure_file_owned(db, user_id, payload.file_id)
     row = build_source(user_id, payload, now=now)
     if row.url_sha256 is not None:
         existing = db.execute(
@@ -254,6 +272,8 @@ def update_source(
     if row.owner_key == PUBLIC_OWNER_KEY:
         raise SourceForbiddenError("公共来源任何用户不可写")
 
+    if "file_id" in changes:
+        row.file_id = ensure_file_owned(db, user, changes["file_id"])
     if "kind" in changes and changes["kind"] is not None:
         row.kind = _validate_kind(changes["kind"])
     if "trust_level" in changes and changes["trust_level"] is not None:

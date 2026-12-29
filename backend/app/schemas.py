@@ -203,6 +203,7 @@ class SourceIn(BaseModel):
 
 class SourcePatchIn(BaseModel):
     kind: str | None = Field(default=None, pattern="^(official|paper|news|database|doc)$")
+    file_id: int | None = None
     title: str | None = Field(default=None, max_length=255)
     publisher: str | None = Field(default=None, max_length=120)
     url: str | None = Field(default=None, max_length=2000)

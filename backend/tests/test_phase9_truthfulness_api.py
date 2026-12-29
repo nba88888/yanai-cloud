@@ -219,3 +219,111 @@ def test_evidence_payload_shape(db_session, user_factory):
     assert body["evidence"][0]["source"]["source_status_label"] == "用户登记，未核验"
     for word in FORBIDDEN_WORDS:
         assert word not in str(body), word
+
+
+def _make_file(db_session, user_id: int, name: str = "报表.txt") -> int:
+    from app.models import KnowledgeFile
+
+    row = KnowledgeFile(
+        user_id=user_id,
+        filename=name,
+        stored_name="r1.txt",
+        ext="txt",
+        mime="text/plain",
+        size_bytes=10,
+        sha256="",
+        status="ready",
+        text_chars=4,
+        chunk_count=1,
+        injection_flags=0,
+        text_content="营收数据",
+    )
+    db_session.add(row)
+    db_session.commit()
+    return row.id
+
+
+def test_sources_reject_cross_user_file_id(db_session, user_factory):
+    a, b = user_factory(), user_factory()
+    a_file = _make_file(db_session, a["id"])
+
+    # B 想把自己的来源挂到 A 的文件上：拒绝，且不区分"不存在"与"不属于你"
+    cross = b["client"].post(
+        "/api/v1/sources", json={"kind": "doc", "title": "蹭别人的文件", "file_id": a_file}, headers=b["w"]
+    )
+    assert cross.status_code == 400
+    assert "不属于当前账号" in cross.json()["detail"]
+    ghost = b["client"].post(
+        "/api/v1/sources", json={"kind": "doc", "file_id": 999999}, headers=b["w"]
+    )
+    assert ghost.status_code == 400
+    assert ghost.json()["detail"] == cross.json()["detail"]
+
+    # 本人挂本人文件：允许
+    own = a["client"].post(
+        "/api/v1/sources", json={"kind": "doc", "title": "我的报表", "file_id": a_file}, headers=a["w"]
+    )
+    assert own.status_code == 201
+    assert own.json()["file_id"] == a_file
+
+    # PATCH 把已有来源改挂到别人的文件：同样拒绝，且库内 file_id 不变
+    target = b["client"].post(
+        "/api/v1/sources", json={"kind": "doc", "url": "https://example.com/g"}, headers=b["w"]
+    ).json()
+    patched = b["client"].patch(
+        f"/api/v1/sources/{target['id']}", json={"file_id": a_file}, headers=b["w"]
+    )
+    assert patched.status_code == 400
+    db_session.expire_all()
+    assert db_session.get(Source, target["id"]).file_id is None
+
+    # 本人可以解绑（file_id=None）
+    unbound = a["client"].patch(
+        f"/api/v1/sources/{own.json()['id']}", json={"file_id": None}, headers=a["w"]
+    )
+    assert unbound.status_code == 200
+    assert unbound.json()["file_id"] is None
+
+
+def test_knowledge_search_exposes_source_fields(db_session, user_factory):
+    from app.models import KnowledgeChunk
+
+    user = user_factory()
+    file_id = _make_file(db_session, user["id"])
+    db_session.add(
+        KnowledgeChunk(file_id=file_id, user_id=user["id"], idx=0, content="营收数据", tokens="营收 收数 数据")
+    )
+    db_session.commit()
+
+    first = user["client"].get("/api/v1/knowledge/search", params={"q": "营收"}).json()
+    assert first["count"] == 1
+    hit = first["hits"][0]
+    # 旧字段保留
+    assert {"file_id", "filename", "chunk_idx", "score", "snippet"} <= set(hit)
+    assert hit["source"] is None and hit["date_unknown"] is None
+
+    db_session.add(
+        Source(
+            owner_key=f"u:{user['id']}",
+            user_id=user["id"],
+            visibility="private",
+            kind="news",
+            title="公开财报",
+            url="https://example.com/report2",
+            file_id=file_id,
+            trust_level=4,
+            source_status="registered",
+            date_unknown=True,
+            status="active",
+        )
+    )
+    db_session.commit()
+
+    second = user["client"].get("/api/v1/knowledge/search", params={"q": "营收"}).json()
+    hit2 = second["hits"][0]
+    assert hit2["source"]["source_status"] == "registered"
+    assert hit2["source"]["source_status_label"] == "用户登记，未核验"
+    assert hit2["source"]["trust_level_meaning"] == "用户自评优先级，不是权威认证"
+    assert hit2["date_unknown"] is True
+    for word in FORBIDDEN_WORDS:
+        assert word not in str(second), word
