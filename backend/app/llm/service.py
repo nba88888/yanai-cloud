@@ -6,8 +6,23 @@ from typing import AsyncIterator
 
 from sqlalchemy.orm import Session as OrmSession
 
-from app.llm.client import ModelNotConfigured, UpstreamError, StreamChunk, api_key_for, stream_chat
-from app.llm.registry import BY_SLUG, MODELS, PROVIDERS, ModelSpec
+from app.llm.client import (
+    ModelNotConfigured,
+    StreamChunk,
+    UpstreamError,
+    api_key_for,
+    provider_ready,
+    stream_chat,
+)
+from app.llm.registry import (
+    BY_SLUG,
+    FREE_ROUTE_PRIORITY,
+    MODELS,
+    PROVIDERS,
+    ModelSpec,
+    free_models,
+    requires_key,
+)
 from app.models import ModelUsage
 from app.sessions import utcnow
 
@@ -18,35 +33,40 @@ class RouteResult:
     fallback_from: str | None = None
 
 
+NO_FREE_CHANNEL_MSG = (
+    "当前没有任何可用的免费模型通道：OpenRouter / Groq / Gemini 都未配置 Key，"
+    "免密钥通道也被关闭。系统不会为省事去调付费模型。"
+    "请在本机环境变量里配置 OPENROUTER_API_KEY 或 GROQ_API_KEY（申请方式见 docs/FREE-MODEL-CATALOG.md）。"
+)
+
+
 def pick_model(requested: str | None, task: str | None = None) -> RouteResult:
-    """手动指定优先；auto 时按任务类型挑一个已配置的模型。"""
+    """手动指定优先；auto 时只从免费条目里挑，绝不退到付费模型。"""
     if requested and requested not in ("auto", ""):
         spec = BY_SLUG.get(requested)
         if spec is None:
             raise KeyError(requested)
         return RouteResult(spec)
-    # 自动路由：只挑已配置 Key 的模型，绝不假装可用
-    candidates = {
-        "fast": ["groq/llama-3-3-70b", "google/gemini-2.0-flash", "openai/gpt-4o-mini"],
-        "reasoning": ["anthropic/claude-3-5-haiku", "openai/gpt-4o", "deepseek/deepseek-chat"],
-        "long": ["google/gemini-2.0-flash", "moonshot/moonshot-v1-8k", "openai/gpt-4o-mini"],
-    }.get(task or "fast", [])
-    for slug in candidates:
-        spec = BY_SLUG[slug]
-        if api_key_for(spec.provider):
+
+    for spec in free_models():
+        if provider_ready(spec.provider):
             return RouteResult(spec)
-    for spec in MODELS:
-        if api_key_for(spec.provider):
-            return RouteResult(spec)
-    raise ModelNotConfigured("全部厂商", "OPENAI_API_KEY / GROQ_API_KEY 等")
+    raise ModelNotConfigured("全部免费通道", "OPENROUTER_API_KEY / GROQ_API_KEY")
 
 
 def backup_for(spec: ModelSpec) -> ModelSpec | None:
-    """同一任务找一个不同厂商、已配置 Key 的备用模型（不跨模型伪装）。"""
-    for candidate in MODELS:
-        if candidate.provider != spec.provider and api_key_for(candidate.provider):
+    """备用模型只允许是免费模型：免费模型失败时绝不自动落到付费模型（避免产生费用）。"""
+    for candidate in free_models():
+        if candidate.slug == spec.slug:
+            continue
+        if provider_ready(candidate.provider):
             return candidate
     return None
+
+
+def failover_notice(primary: ModelSpec, backup: ModelSpec) -> str:
+    """切换模型时给用户看的一句话，说明不会产生费用。"""
+    return f"{primary.label} 调用失败，已自动切换到免费模型 {backup.label}（未产生任何费用）"
 
 
 def build_messages(system_prompt: str | None, history: list[dict]) -> list[dict]:
@@ -83,12 +103,17 @@ async def stream_with_fallback(
         except Exception as exc:  # noqa: BLE001
             if emitted > 0:
                 raise PartialStreamError(str(exc), emitted) from exc
+            if isinstance(exc, UpstreamError) and not exc.retryable:
+                # 额度/限流：不再重试同一模型（重试只会继续烧免费额度）
+                last_error = exc
+                break
             last_error = exc
             if attempt + 1 < attempts:
                 continue
     backup = backup_for(spec)
     if backup is None:
         raise last_error if last_error else RuntimeError("模型调用失败")
+    # 备用只可能是免费模型（backup_for 已保证），不会产生任何费用
     yield StreamChunk(delta=""), backup  # 占位，调用方据 spec 变化识别已切换
     async for chunk in stream_chat(backup, messages):
         yield chunk, backup
@@ -137,8 +162,10 @@ def model_catalog() -> list[dict]:
             "label": spec.label,
             "provider": spec.provider,
             "provider_label": spec.provider_label,
-            "configured": api_key_for(spec.provider) is not None,
+            "configured": provider_ready(spec.provider),
+            "requires_key": requires_key(spec.provider),
             "free_tier": spec.free_tier,
+            "rate_limit_note": spec.note,
             "note": spec.note,
             "docs": provider["docs"],
             "key_env": provider["key_env"],

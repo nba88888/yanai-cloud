@@ -32,6 +32,36 @@ class _Handler(BaseHTTPRequestHandler):
             self.wfile.write(payload)
             return
 
+        if model == "trigger-402":
+            payload = b'{"error":{"code":402,"message":"free quota exhausted"}}'
+            self.send_response(402)
+            self.send_header("content-type", "application/json")
+            self.send_header("retry-after", "45")
+            self.send_header("content-length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+            return
+
+        if model == "trigger-503-limit":
+            payload = b'{"status":503,"success":false,"error":{"code":"SERVICE_UNAVAILABLE","message":"The Classic API is at its limit right now"}}'
+            self.send_response(503)
+            self.send_header("content-type", "application/json")
+            self.send_header("retry-after", "10")
+            self.send_header("content-length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+            return
+
+        if model == "trigger-429":
+            payload = b'{"error":{"code":429,"message":"rate limit"}}'
+            self.send_response(429)
+            self.send_header("content-type", "application/json")
+            self.send_header("retry-after", "12")
+            self.send_header("content-length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+            return
+
         if "[ABORT]" in json.dumps(body, ensure_ascii=False):
             # 真实分块编码，先成功发两块，然后不发结束块直接断连接 → 客户端中途报错
             self.send_response(200)

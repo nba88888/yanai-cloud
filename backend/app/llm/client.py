@@ -13,7 +13,7 @@ from typing import AsyncIterator
 
 import httpx
 
-from app.llm.registry import PROVIDERS, ModelSpec
+from app.llm.registry import PROVIDERS, ModelSpec, requires_key
 
 
 class ModelNotConfigured(RuntimeError):
@@ -24,9 +24,43 @@ class ModelNotConfigured(RuntimeError):
 
 
 class UpstreamError(RuntimeError):
-    def __init__(self, status: int, detail: str):
+    """上游真实返回的错误。402/429 是免费额度与限流的正常反馈，必须原样讲清楚，不许含糊。"""
+
+    def __init__(self, status: int, detail: str, retry_after: str | None = None):
         super().__init__(f"上游返回 {status}：{detail[:200]}")
         self.status = status
+        self.detail = detail[:400]
+        self.retry_after = retry_after
+        low = detail.lower()
+        # 额度/限流类错误：402 付款/额度、429 限流、以及厂商用 503 + Retry-After 表达"免费池子被占满"
+        self.is_quota = (
+            status in (402, 429)
+            or (status in (503, 509) and ("limit" in low or "quota" in low or "capacity" in low))
+        )
+
+    @property
+    def retryable(self) -> bool:
+        """额度/限流不重试：重试只会继续烧免费额度，还可能把用户绕进付费模型。"""
+        return not self.is_quota
+
+    def friendly(self) -> str:
+        wait = f"上游建议 {self.retry_after} 秒后再试。" if self.retry_after else ""
+        if self.status == 402:
+            return f"免费额度已用尽（上游 402 Payment Required），本次未产生任何付费调用。{wait}".strip()
+        if self.status == 429:
+            return f"免费模型限流（上游 429 Too Many Requests），请稍后重试或换用其它免费模型。{wait}".strip()
+        if self.status in (503, 509) and self.is_quota:
+            return (
+                f"免费通道当前已满载/被限流（上游 {self.status}：{self.detail[:120]}），"
+                f"本次未产生任何付费调用，也不会自动改调付费模型。{wait}"
+            ).strip()
+        if self.status in (401, 403):
+            return f"密钥无效或无权限（上游 {self.status}）。请检查服务端环境变量里的 Key。"
+        if self.status == 413:
+            return "请求内容超出该免费通道的长度上限（上游 413）。请缩短输入或换用上下文更大的免费模型。"
+        if self.status >= 500:
+            return f"厂商服务暂时异常（上游 {self.status}），与费用无关，可稍后重试。"
+        return f"上游返回 {self.status}：{self.detail[:160]}"
 
 
 @dataclass
@@ -51,12 +85,22 @@ def base_url_for(provider: str) -> str:
 
 
 def api_key_for(provider: str) -> str | None:
-    key = os.environ.get(PROVIDERS[provider]["key_env"], "").strip()
+    key_env = PROVIDERS[provider].get("key_env") or ""
+    if not key_env:
+        return None
+    key = os.environ.get(key_env, "").strip()
     return key or None
 
 
+def provider_ready(provider: str) -> bool:
+    """不需要密钥的厂商（官方匿名免费接口）视为就绪；需要密钥的必须有 Key。"""
+    if not requires_key(provider):
+        return True
+    return api_key_for(provider) is not None
+
+
 def configured_models() -> dict[str, bool]:
-    return {p: api_key_for(p) is not None for p in PROVIDERS}
+    return {p: provider_ready(p) for p in PROVIDERS}
 
 
 def _payload(spec: ModelSpec, messages: list[dict], stream: bool) -> dict:
@@ -70,19 +114,22 @@ def _payload(spec: ModelSpec, messages: list[dict], stream: bool) -> dict:
     return {"model": spec.upstream_model, "messages": messages, "stream": stream}
 
 
-def _headers(spec: ModelSpec, key: str) -> dict[str, str]:
+def _headers(spec: ModelSpec, key: str | None) -> dict[str, str]:
     if spec.adapter == "anthropic":
         return {
-            "x-api-key": key,
+            "x-api-key": key or "",
             "anthropic-version": "2023-06-01",
             "content-type": "application/json",
         }
-    return {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
+    headers = {"Content-Type": "application/json"}
+    if key:
+        headers["Authorization"] = f"Bearer {key}"
+    return headers
 
 
 async def stream_chat(spec: ModelSpec, messages: list[dict], timeout: float = 90.0) -> AsyncIterator[StreamChunk]:
     key = api_key_for(spec.provider)
-    if key is None:
+    if requires_key(spec.provider) and key is None:
         raise ModelNotConfigured(PROVIDERS[spec.provider]["label"], PROVIDERS[spec.provider]["key_env"])
 
     url = f"{base_url_for(spec.provider)}/chat/completions" if spec.adapter == "openai_compat" else f"{base_url_for(spec.provider)}/v1/messages"
@@ -92,7 +139,7 @@ async def stream_chat(spec: ModelSpec, messages: list[dict], timeout: float = 90
         async with client.stream("POST", url, headers=_headers(spec, key), json=body) as res:
             if res.status_code >= 400:
                 detail = (await res.aread()).decode("utf-8", "ignore")
-                raise UpstreamError(res.status_code, detail)
+                raise UpstreamError(res.status_code, detail, res.headers.get("retry-after"))
             usage = Usage()
             raw_model = None
             async for line in res.aiter_lines():

@@ -9,10 +9,17 @@ from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
 from app.deps import CurrentUser, DbSession
-from app.llm.client import ModelNotConfigured
+from app.llm.client import ModelNotConfigured, UpstreamError, provider_ready
 from app.llm.pricing import estimate_cost
 from app.llm.registry import PROVIDERS
-from app.llm.service import PartialStreamError, build_messages, pick_model, record_usage, stream_with_fallback
+from app.llm.service import (
+    PartialStreamError,
+    build_messages,
+    failover_notice,
+    pick_model,
+    record_usage,
+    stream_with_fallback,
+)
 from app.memory.extractor import CATEGORY_LABEL, extract_candidates
 from app.memory.service import get_settings, save_from_message
 from app.models import Conversation, Message
@@ -47,7 +54,7 @@ async def chat_stream(payload: ChatStreamIn, request: Request, db: DbSession, us
         raise HTTPException(status.HTTP_409_CONFLICT, str(exc))
 
     spec = route.spec
-    if not __import__("os").environ.get(PROVIDERS[spec.provider]["key_env"], "").strip():
+    if not provider_ready(spec.provider):
         raise HTTPException(
             status.HTTP_409_CONFLICT,
             f"{PROVIDERS[spec.provider]['label']} 未配置 API Key（服务端环境变量 "
@@ -128,7 +135,7 @@ async def chat_stream(payload: ChatStreamIn, request: Request, db: DbSession, us
                     fallback_from = spec.slug
                     yield _sse({"type": "meta", "model": used_spec.slug, "label": used_spec.label,
                                 "provider": used_spec.provider_label, "fallback_from": spec.slug,
-                                "notice": f"{spec.label} 调用失败，已自动切换到 {used_spec.label}"})
+                                "notice": failover_notice(spec, used_spec)})
                 if chunk.delta:
                     parts.append(chunk.delta)
                     yield _sse({"type": "delta", "text": chunk.delta})
@@ -142,6 +149,9 @@ async def chat_stream(payload: ChatStreamIn, request: Request, db: DbSession, us
             failure = f"上游在输出过程中中断（已保留已生成内容，未重试）：{exc}"
         except ModelNotConfigured as exc:
             failure = str(exc)
+        except UpstreamError as exc:
+            # 402/429 是免费额度与限流的真实反馈：原样讲清楚，且明确"没有产生付费调用"
+            failure = exc.friendly()
         except Exception as exc:  # noqa: BLE001
             failure = f"模型调用失败：{exc}"
 

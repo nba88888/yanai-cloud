@@ -1,0 +1,262 @@
+{
+  "generated_at": "2026-12-29T11:06:04.058999+00:00",
+  "base": "http://127.0.0.1:8000",
+  "checks": [
+    {
+      "name": "服务在线",
+      "ok": true,
+      "skipped": false,
+      "detail": {
+        "ok": true,
+        "service": "yanai-api",
+        "environment": "development"
+      }
+    },
+    {
+      "name": "注册验收账号",
+      "ok": true,
+      "skipped": false,
+      "detail": {
+        "user_id": 2
+      }
+    },
+    {
+      "name": "模型清单含免费条目",
+      "ok": true,
+      "skipped": false,
+      "detail": {
+        "free": [
+          "openrouter/free",
+          "openrouter/glm-5.3-free",
+          "openrouter/nemotron-lightning-free",
+          "openrouter/gemma-4-31b-free",
+          "groq/gpt-oss-120b",
+          "groq/gpt-oss-20b",
+          "google/gemini-2.0-flash",
+          "pollinations/openai-fast"
+        ],
+        "total": 15
+      }
+    },
+    {
+      "name": "免密钥通道已就绪",
+      "ok": true,
+      "skipped": false,
+      "detail": {
+        "slug": "pollinations/openai-fast",
+        "label": "Nemotron 3.5 Lightning（免密钥）",
+        "provider": "pollinations",
+        "provider_label": "Pollinations（免密钥）",
+        "configured": true,
+        "requires_key": false,
+        "free_tier": true,
+        "rate_limit_note": "官方 Classic API：免费、无需注册；同一 IP 同时只允许 1 个请求、间隔 ≥45 秒、每天 ≤100 次（UTC 0 点重置），超限返回 402/429 + Retry-After",
+        "note": "官方 Classic API：免费、无需注册；同一 IP 同时只允许 1 个请求、间隔 ≥45 秒、每天 ≤100 次（UTC 0 点重置），超限返回 402/429 + Retry-After",
+        "docs": "https://github.com/pollinations/pollinations/blob/master/APIDOCS.md",
+        "key_env": ""
+      }
+    },
+    {
+      "name": "原始上游限流响应已取证（402/429/503 之一）",
+      "ok": true,
+      "skipped": false,
+      "detail": {
+        "status": 503,
+        "retry_after": "10",
+        "body": "{\"status\":503,\"success\":false,\"error\":{\"code\":\"SERVICE_UNAVAILABLE\",\"message\":\"The Classic API is at its limit right now. Retry after 10s, or get full access to every model with a Pollinations API key"
+      }
+    },
+    {
+      "name": "第一轮：HTTP 200 且走免费通道",
+      "ok": true,
+      "skipped": false,
+      "detail": {
+        "status": 200,
+        "meta": {
+          "type": "meta",
+          "model": "pollinations/openai-fast",
+          "label": "Nemotron 3.5 Lightning（免密钥）",
+          "provider": "Pollinations（免密钥）",
+          "fallback_from": null,
+          "paid": false,
+          "estimate_usd": 0,
+          "memory_used": [],
+          "memory_injected_chars": 0
+        }
+      }
+    },
+    {
+      "name": "第一轮：真实内容非空",
+      "ok": true,
+      "skipped": false,
+      "detail": {
+        "chars": 143,
+        "text": "作为一个语言模型，我的名字叫Nemotron，由NVIDIA的研究人员训练而成。我能够理解多种语言的文本，并协助完成从回答问题到内容创作等各类任务。虽然我没有个人经历或意识，但我可以根据训练数据提供信息和帮助。我会尽量提供准确的信息，但对于最新发展或专业领域的内容，建议与权威来源核实。"
+      }
+    },
+    {
+      "name": "第一轮：SSE 逐块到达（块数>1）",
+      "ok": true,
+      "skipped": false,
+      "detail": {
+        "chunks": 48,
+        "first_chunk_sec": 0.063
+      }
+    },
+    {
+      "name": "第一轮：厂商返回真实 token 用量",
+      "ok": true,
+      "skipped": false,
+      "detail": {
+        "prompt_tokens": 76,
+        "completion_tokens": 120,
+        "source": "provider"
+      }
+    },
+    {
+      "name": "第一轮：无错误事件",
+      "ok": true,
+      "skipped": false,
+      "detail": []
+    },
+    {
+      "name": "第二轮：限流/满载被平台明确讲清（未产生付费调用）",
+      "ok": false,
+      "skipped": true,
+      "detail": {
+        "status": 200,
+        "error_message": "",
+        "note": "本轮未触发限流时记 SKIP，不回填成通过"
+      }
+    },
+    {
+      "name": "第三轮：多轮对话成功",
+      "ok": true,
+      "skipped": false,
+      "detail": {
+        "chars": 22,
+        "text": "用两句话介绍我自己，并说明我现在是什么模型。",
+        "errors": []
+      }
+    },
+    {
+      "name": "第三轮：真实 token 用量",
+      "ok": true,
+      "skipped": false,
+      "detail": {
+        "prompt_tokens": 377,
+        "completion_tokens": 18
+      }
+    },
+    {
+      "name": "落库：多轮消息已保存（≥4 条）",
+      "ok": true,
+      "skipped": false,
+      "detail": {
+        "msgs": 6,
+        "usages": 3,
+        "prompt_tokens": 677,
+        "completion_tokens": 260,
+        "last_model": "pollinations/openai-fast",
+        "stderr": ""
+      }
+    },
+    {
+      "name": "落库：用量记录含真实 token",
+      "ok": true,
+      "skipped": false,
+      "detail": {
+        "msgs": 6,
+        "usages": 3,
+        "prompt_tokens": 677,
+        "completion_tokens": 260,
+        "last_model": "pollinations/openai-fast",
+        "stderr": ""
+      }
+    },
+    {
+      "name": "落库：助手消息标注真实模型",
+      "ok": true,
+      "skipped": false,
+      "detail": {
+        "last_model": "pollinations/openai-fast"
+      }
+    },
+    {
+      "name": "费用：调用记录里没有付费模型",
+      "ok": true,
+      "skipped": false,
+      "detail": {
+        "called": [
+          "pollinations/openai-fast"
+        ]
+      }
+    }
+  ],
+  "raw_upstream_probe": [
+    {
+      "status": 200,
+      "retry_after": null,
+      "body": "{\"id\":\"pllns_f37163c386a3182c2eb2c77870f870e9\",\"object\":\"chat.completion\",\"created\":1798542368,\"model\":\"accounts/fireworks/models/nemotron-lightning-3p5-30b-a3b\",\"choices\":[{\"index\":0,\"message\":{\"role"
+    },
+    {
+      "status": 503,
+      "retry_after": "10",
+      "body": "{\"status\":503,\"success\":false,\"error\":{\"code\":\"SERVICE_UNAVAILABLE\",\"message\":\"The Classic API is at its limit right now. Retry after 10s, or get full access to every model with a Pollinations API key"
+    }
+  ],
+  "account": "free-accept-1798542364@example.com",
+  "conversation_id": 2,
+  "turn1": {
+    "text": "作为一个语言模型，我的名字叫Nemotron，由NVIDIA的研究人员训练而成。我能够理解多种语言的文本，并协助完成从回答问题到内容创作等各类任务。虽然我没有个人经历或意识，但我可以根据训练数据提供信息和帮助。我会尽量提供准确的信息，但对于最新发展或专业领域的内容，建议与权威来源核实。",
+    "usage": {
+      "type": "usage",
+      "prompt_tokens": 76,
+      "completion_tokens": 120,
+      "source": "provider",
+      "latency_ms": 1831,
+      "memory_count": 0,
+      "memory_saved": [
+        {
+          "action": "created",
+          "id": 2,
+          "category": "core",
+          "category_label": "核心记忆",
+          "title": "作为一个语言模型，我的名字叫Nemotron，由NVIDIA的研究人员训练而成",
+          "status": "active"
+        }
+      ]
+    },
+    "chunks": 48
+  },
+  "limit_evidence": {
+    "status": 200,
+    "message": ""
+  },
+  "turn3": {
+    "text": "用两句话介绍我自己，并说明我现在是什么模型。",
+    "usage": {
+      "type": "usage",
+      "prompt_tokens": 377,
+      "completion_tokens": 18,
+      "source": "provider",
+      "latency_ms": 1195,
+      "memory_count": 0,
+      "memory_saved": []
+    }
+  },
+  "db": {
+    "msgs": 6,
+    "usages": 3,
+    "prompt_tokens": 677,
+    "completion_tokens": 260,
+    "last_model": "pollinations/openai-fast",
+    "stderr": ""
+  },
+  "called_models": [
+    "pollinations/openai-fast"
+  ],
+  "passed": 16,
+  "failed": 0,
+  "skipped": 1
+}

@@ -23,7 +23,7 @@ from app.routers import (
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("yanai")
 
-app = FastAPI(title=settings.app_name, version="0.8.0")
+app = FastAPI(title=settings.app_name, version="0.9.0")
 
 # CORS 只放行配置里明确列出的来源，不使用 *
 app.add_middleware(
@@ -50,7 +50,7 @@ app.include_router(agent_router.router)
 
 @app.get("/api/v1")
 def api_root():
-    return {"name": "盐AI", "version": "0.8.0", "stage": "phase8-device-center", "auth": "httpOnly-cookie"}
+    return {"name": "盐AI", "version": "0.9.0", "stage": "phase9-free-models", "auth": "httpOnly-cookie"}
 
 
 @app.on_event("startup")

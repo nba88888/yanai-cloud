@@ -1,0 +1,28 @@
+{
+  "results": [
+    {
+      "i": 0,
+      "error": "免费模型限流（上游 429 Too Many Requests），请稍后重试或换用其它免费模型。",
+      "model": "pollinations/openai-fast",
+      "paid": false,
+      "chars": 0
+    },
+    {
+      "i": 1,
+      "error": "免费模型限流（上游 429 Too Many Requests），请稍后重试或换用其它免费模型。",
+      "model": "pollinations/openai-fast",
+      "paid": false,
+      "chars": 0
+    },
+    {
+      "i": 2,
+      "error": null,
+      "model": "pollinations/openai-fast",
+      "paid": false,
+      "chars": 225
+    }
+  ],
+  "called_models": [
+    "pollinations/openai-fast"
+  ]
+}
