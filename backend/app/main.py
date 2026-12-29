@@ -18,6 +18,7 @@ from app.routers import (
     preferences,
     models as models_router,
     sessions as sessions_router,
+    sources as sources_router,
 )
 
 logging.basicConfig(level=logging.INFO)
@@ -46,6 +47,7 @@ app.include_router(knowledge.router)
 app.include_router(preferences.router)
 app.include_router(devices_router.router)
 app.include_router(agent_router.router)
+app.include_router(sources_router.router)
 
 
 @app.get("/api/v1")

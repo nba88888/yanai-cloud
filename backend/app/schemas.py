@@ -180,3 +180,37 @@ class DeviceTaskResultIn(BaseModel):
 
 class DeviceApproveIn(BaseModel):
     note: str | None = Field(default=None, max_length=255)
+
+
+class SourceIn(BaseModel):
+    """来源登记入参。source_status 只能是 registered：当前版本没有任何核验动作。"""
+
+    kind: str = Field(pattern="^(official|paper|news|database|doc)$")
+    title: str | None = Field(default=None, max_length=255)
+    publisher: str | None = Field(default=None, max_length=120)
+    url: str | None = Field(default=None, max_length=2000)
+    file_id: int | None = None
+    published_at: datetime | None = None
+    fetched_at: datetime | None = None
+    content_sha256: str | None = Field(default=None, max_length=64)
+    trust_level: int = Field(default=3, ge=1, le=5)
+    valid_days: int | None = Field(default=None, ge=0)
+    valid_until: datetime | None = None
+    note: str | None = Field(default=None, max_length=255)
+    # 显式声明但服务层只接受 registered：当前版本没有任何来源核验动作
+    source_status: str = Field(default="registered", pattern="^(registered|reachable|identity_verified)$")
+
+
+class SourcePatchIn(BaseModel):
+    kind: str | None = Field(default=None, pattern="^(official|paper|news|database|doc)$")
+    title: str | None = Field(default=None, max_length=255)
+    publisher: str | None = Field(default=None, max_length=120)
+    url: str | None = Field(default=None, max_length=2000)
+    published_at: datetime | None = None
+    fetched_at: datetime | None = None
+    content_sha256: str | None = Field(default=None, max_length=64)
+    trust_level: int | None = Field(default=None, ge=1, le=5)
+    valid_days: int | None = Field(default=None, ge=0)
+    valid_until: datetime | None = None
+    note: str | None = Field(default=None, max_length=255)
+    source_status: str | None = Field(default=None, pattern="^(registered|reachable|identity_verified)$")

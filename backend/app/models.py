@@ -1,6 +1,19 @@
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Index, String, Text, func
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    Numeric,
+    SmallInteger,
+    String,
+    Text,
+    func,
+    text as sa_text,
+)
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
@@ -56,6 +69,9 @@ class Message(Base):
     role: Mapped[str] = mapped_column(String(16), nullable=False)  # user / assistant / system
     content: Mapped[str] = mapped_column(Text, nullable=False)
     model_slug: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # 真实性判定落位：verdict 属于"回答"而不是"模型调用"（见设计稿 §4.5）
+    # 取值：ok / sourced_unverified / insufficient / unverified / retrieval_failed / retrieval_timeout / no_retrieval_channel
+    truth_verdict: Mapped[str | None] = mapped_column(String(20), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
     conversation: Mapped[Conversation] = relationship(back_populates="messages")
@@ -252,6 +268,13 @@ class KnowledgeFile(Base):
     text_content: Mapped[str] = mapped_column(Text, nullable=False, default="")
     analysis: Mapped[str | None] = mapped_column(Text, nullable=True)
     analyzed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # 来源登记（全 NULL = 用户上传但未登记来源，UI 必须显示"未登记来源"，见设计稿 §4.4）
+    source_kind: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    source_publisher: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    source_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    valid_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    trust_level: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
@@ -366,3 +389,110 @@ class UserPreference(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
     )
+
+
+class Source(Base):
+    """来源登记。登记 ≠ 真实，登记 ≠ 权威（source_status=T1 恒为 registered）。"""
+
+    __tablename__ = "sources"
+    __table_args__ = (
+        Index(
+            "ux_sources_owner_url",
+            "owner_key",
+            "url_sha256",
+            unique=True,
+            postgresql_where=sa_text("url_sha256 IS NOT NULL"),
+        ),
+        Index("ix_sources_owner_kind", "owner_key", "kind"),
+        CheckConstraint("trust_level BETWEEN 1 AND 5", name="ck_sources_trust_level"),
+        CheckConstraint("visibility IN ('private','public')", name="ck_sources_visibility"),
+        CheckConstraint("valid_days IS NULL OR valid_days >= 0", name="ck_sources_valid_days"),
+        CheckConstraint(
+            "NOT (valid_days IS NOT NULL AND valid_until IS NOT NULL)", name="ck_sources_validity_exclusive"
+        ),
+        CheckConstraint(
+            "source_status IN ('registered','reachable','identity_verified')", name="ck_sources_source_status"
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    # "u:<user_id>" 或 "public"：用非空 owner_key 才能让个人/公共来源各自去重（§4.1）
+    owner_key: Mapped[str] = mapped_column(String(40), nullable=False)
+    user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    visibility: Mapped[str] = mapped_column(String(8), nullable=False, default="private")
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    publisher: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    title: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    url_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    file_id: Mapped[int | None] = mapped_column(
+        ForeignKey("knowledge_files.id", ondelete="SET NULL"), nullable=True
+    )
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    fetched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    content_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    trust_level: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=3)
+    source_status: Mapped[str] = mapped_column(String(16), nullable=False, default="registered")
+    reachable_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    identity_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    valid_days: Mapped[int | None] = mapped_column(nullable=True)
+    valid_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    date_unknown: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="active")
+    note: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+
+class Evidence(Base):
+    """一次回答的证据快照：quote 只来自真实切片/来源正文。"""
+
+    __tablename__ = "evidence"
+    __table_args__ = (
+        Index("ux_evidence_message_marker", "message_id", "marker", unique=True),
+        Index("ix_evidence_message", "message_id"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    message_id: Mapped[int] = mapped_column(
+        ForeignKey("messages.id", ondelete="CASCADE"), nullable=False
+    )
+    marker: Mapped[str] = mapped_column(String(8), nullable=False)
+    source_id: Mapped[int | None] = mapped_column(
+        ForeignKey("sources.id", ondelete="SET NULL"), nullable=True
+    )
+    file_id: Mapped[int | None] = mapped_column(
+        ForeignKey("knowledge_files.id", ondelete="SET NULL"), nullable=True
+    )
+    chunk_idx: Mapped[int | None] = mapped_column(nullable=True)
+    quote: Mapped[str] = mapped_column(Text, nullable=False)
+    locator: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    score: Mapped[float | None] = mapped_column(Numeric(4, 3), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class AnswerClaim(Base):
+    """回答中的断言及其类型/校验结果。literal_match ≠ 事实为真。"""
+
+    __tablename__ = "answer_claims"
+    __table_args__ = (
+        Index("ux_answer_claims_message_idx", "message_id", "idx", unique=True),
+        Index("ix_answer_claims_message", "message_id"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    message_id: Mapped[int] = mapped_column(
+        ForeignKey("messages.id", ondelete="CASCADE"), nullable=False
+    )
+    idx: Mapped[int] = mapped_column(nullable=False)
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+    claim_type: Mapped[str] = mapped_column(String(16), nullable=False)
+    evidence_markers: Mapped[list] = mapped_column(JSONB, nullable=False, server_default=sa_text("'[]'::jsonb"))
+    verifier_status: Mapped[str] = mapped_column(String(16), nullable=False, default="ok")
+    verifier_note: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
