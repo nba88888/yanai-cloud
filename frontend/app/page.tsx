@@ -736,8 +736,8 @@ export default function Home() {
                       <div className="modelPickList">
                         <button className={modelSlug === "auto" ? "modelItem active" : "modelItem"}
                                 onClick={() => { setModelSlug("auto"); setPickerOpen(false); }}>
-                          <b>自动选择</b>
-                          <small>按任务类型挑一个已配置 Key 的模型</small>
+                          <b>自动选择（免费优先）</b>
+                          <small>只挑已配置的免费模型，绝不自动切到收费模型</small>
                         </button>
                         {(catalog?.models ?? []).map((m) => (
                           <button key={m.slug}
@@ -746,7 +746,11 @@ export default function Home() {
                                   title={m.configured ? m.label : `未配置 ${m.key_env}`}
                                   onClick={() => { setModelSlug(m.slug); setPickerOpen(false); }}>
                             <b>{m.label}{m.configured ? "" : " · 未连接"}</b>
-                            <small>{m.provider_label}{m.free_tier ? " · 有免费额度" : ""}</small>
+                            <small>
+                              {m.provider_label}
+                              {m.zero_cost ? " · 零价免费" : m.free_tier ? " · 有免费额度" : " · 付费"}
+                              {m.free_limits ? ` · ${m.free_limits}` : ""}
+                            </small>
                           </button>
                         ))}
                         {catalog && catalog.configured_count === 0 && (

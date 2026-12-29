@@ -44,8 +44,27 @@ def engine(apply_migrations):
 
 @pytest.fixture(autouse=True)
 def clean_tables(engine):
-    with engine.begin() as conn:
-        conn.execute(text(f"TRUNCATE {ALL_TABLES} RESTART IDENTITY CASCADE"))
+    import time as _time
+
+    for attempt in range(3):
+        try:
+            with engine.begin() as conn:
+                conn.execute(text("SET LOCAL lock_timeout = '10s'"))
+                conn.execute(text(f"TRUNCATE {ALL_TABLES} RESTART IDENTITY CASCADE"))
+            break
+        except Exception:
+            # 有残留事务占锁：先弃用旧连接池，再清掉本库其它空闲事务连接，最后全新连接重试
+            engine.dispose()
+            with engine.begin() as conn:
+                conn.execute(text(
+                    "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+                    "WHERE datname = current_database() AND pid <> pg_backend_pid() "
+                    "AND state IN ('idle in transaction', 'idle in transaction (aborted)')"
+                ))
+            engine.dispose()
+            _time.sleep(1)
+            if attempt == 2:
+                raise
     yield
 
 

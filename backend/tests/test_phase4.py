@@ -43,7 +43,8 @@ def _new_conv(user, title="模型测试"):
 def test_model_catalog_reports_connection_honestly(user_factory):
     user = user_factory()
     body = user["client"].get("/api/v1/models").json()
-    assert body["total_count"] == len(body["models"]) == 8
+    assert body["total_count"] == len(body["models"])
+    assert body["total_count"] >= 12
     by_slug = {m["slug"]: m for m in body["models"]}
     assert by_slug["openai/gpt-4o-mini"]["configured"] is True
     assert by_slug["deepseek/deepseek-chat"]["configured"] is False
@@ -76,7 +77,7 @@ def test_streaming_happy_path_persists_message_and_usage(db_session, user_factor
     user = user_factory()
     cid = _new_conv(user)
     events = _stream(user["client"], user["w"],
-                     {"conversation_id": cid, "content": "介绍一下你自己", "model_slug": "groq/llama-3-3-70b"})
+                     {"conversation_id": cid, "content": "介绍一下你自己", "model_slug": "groq/gpt-oss-120b"})
     kinds = [e["type"] for e in events]
     assert kinds[0] == "meta" and kinds[-1] == "done"
     text = "".join(e["text"] for e in events if e["type"] == "delta")
@@ -91,7 +92,7 @@ def test_streaming_happy_path_persists_message_and_usage(db_session, user_factor
         select(Message).where(Message.conversation_id == cid, Message.role == "assistant")
     ).scalars().all()
     assert len(stored) == 1 and stored[0].content == text
-    assert stored[0].model_slug == "groq/llama-3-3-70b"
+    assert stored[0].model_slug == "groq/gpt-oss-120b"
 
     rows = db_session.execute(select(ModelUsage).where(ModelUsage.conversation_id == cid)).scalars().all()
     assert len(rows) == 1
@@ -99,24 +100,23 @@ def test_streaming_happy_path_persists_message_and_usage(db_session, user_factor
     assert rows[0].status == "ok" and rows[0].latency_ms is not None
 
 
-def test_upstream_failure_switches_to_backup_model(db_session, user_factory):
+def test_paid_model_failure_does_not_auto_switch(db_session, user_factory):
+    """v0.8.0 起：付费模型失败不再自动切到别的厂商，避免产生未确认的费用。"""
     user = user_factory()
     cid = _new_conv(user)
-    # gpt-4o-mini 在 stub 里固定 500 → 重试后切到备用（groq 已配置）
     events = _stream(user["client"], user["w"],
                      {"conversation_id": cid, "content": "备用模型测试", "model_slug": "openai/gpt-4o-mini",
                       "confirm_paid": True})
     meta_events = [e for e in events if e["type"] == "meta"]
-    assert any(m.get("fallback_from") == "openai/gpt-4o-mini" for m in meta_events)
-    assert "自动切换" in (meta_events[-1].get("notice") or "")
-    text = "".join(e["text"] for e in events if e["type"] == "delta")
-    assert text.startswith("你好")
+    assert not any(m.get("fallback_from") for m in meta_events), "付费模型不应自动切换"
+    errors = [e for e in events if e["type"] == "error"]
+    assert errors and "失败" in errors[0]["message"]
 
     db_session.expire_all()
     row = db_session.execute(select(ModelUsage).where(ModelUsage.conversation_id == cid)).scalars().one()
-    assert row.fallback_from == "openai/gpt-4o-mini"
-    assert row.model_slug != "openai/gpt-4o-mini"
-    assert row.status in ("ok", "partial")
+    assert row.model_slug == "openai/gpt-4o-mini"
+    assert row.fallback_from is None
+    assert row.status == "failed"
 
 
 def test_auto_route_picks_configured_model(user_factory):
@@ -125,14 +125,16 @@ def test_auto_route_picks_configured_model(user_factory):
     events = _stream(user["client"], user["w"],
                      {"conversation_id": cid, "content": "自动选择模型", "model_slug": "auto", "task": "fast"})
     meta = [e for e in events if e["type"] == "meta"][0]
-    assert meta["model"] in ("groq/llama-3-3-70b", "openai/gpt-4o-mini")
+    from app.llm.registry import BY_SLUG, FREE_FIRST
+    assert meta["model"] in FREE_FIRST, meta["model"]
+    assert BY_SLUG[meta["model"]].zero_cost or BY_SLUG[meta["model"]].free_limits
 
 
 def test_usage_summary_is_per_account(db_session, user_factory):
     a = user_factory()
     b = user_factory()
     cid = _new_conv(a)
-    _stream(a["client"], a["w"], {"conversation_id": cid, "content": "记账", "model_slug": "groq/llama-3-3-70b"})
+    _stream(a["client"], a["w"], {"conversation_id": cid, "content": "记账", "model_slug": "groq/gpt-oss-120b"})
 
     mine = a["client"].get("/api/v1/usage/summary").json()
     assert mine["by_model"][0]["calls"] == 1
@@ -148,6 +150,6 @@ def test_cannot_stream_into_others_conversation(user_factory):
     b = user_factory()
     cid = _new_conv(a)
     res = b["client"].post("/api/v1/chat/stream",
-                           json={"conversation_id": cid, "content": "越权", "model_slug": "groq/llama-3-3-70b"},
+                           json={"conversation_id": cid, "content": "越权", "model_slug": "groq/gpt-oss-120b"},
                            headers=b["w"])
     assert res.status_code == 404

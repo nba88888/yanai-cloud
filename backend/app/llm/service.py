@@ -6,8 +6,8 @@ from typing import AsyncIterator
 
 from sqlalchemy.orm import Session as OrmSession
 
-from app.llm.client import ModelNotConfigured, UpstreamError, StreamChunk, api_key_for, stream_chat
-from app.llm.registry import BY_SLUG, MODELS, PROVIDERS, ModelSpec
+from app.llm.client import FreeQuotaError, ModelNotConfigured, UpstreamError, StreamChunk, api_key_for, stream_chat
+from app.llm.registry import BY_SLUG, FREE_FIRST, MODELS, PROVIDERS, ModelSpec, is_free_class
 from app.models import ModelUsage
 from app.sessions import utcnow
 
@@ -19,31 +19,30 @@ class RouteResult:
 
 
 def pick_model(requested: str | None, task: str | None = None) -> RouteResult:
-    """手动指定优先；auto 时按任务类型挑一个已配置的模型。"""
+    """手动指定优先；auto 时只按"免费优先"顺序挑一个已配置的免费模型，绝不自动选付费模型。"""
     if requested and requested not in ("auto", ""):
         spec = BY_SLUG.get(requested)
         if spec is None:
             raise KeyError(requested)
         return RouteResult(spec)
-    # 自动路由：只挑已配置 Key 的模型，绝不假装可用
-    candidates = {
-        "fast": ["groq/llama-3-3-70b", "google/gemini-2.0-flash", "openai/gpt-4o-mini"],
-        "reasoning": ["anthropic/claude-3-5-haiku", "openai/gpt-4o", "deepseek/deepseek-chat"],
-        "long": ["google/gemini-2.0-flash", "moonshot/moonshot-v1-8k", "openai/gpt-4o-mini"],
-    }.get(task or "fast", [])
-    for slug in candidates:
+    # 自动路由：只走免费清单（零价变体或官方免费额度），按顺序取第一个已配置 Key 的
+    for slug in FREE_FIRST:
         spec = BY_SLUG[slug]
         if api_key_for(spec.provider):
             return RouteResult(spec)
-    for spec in MODELS:
-        if api_key_for(spec.provider):
-            return RouteResult(spec)
-    raise ModelNotConfigured("全部厂商", "OPENAI_API_KEY / GROQ_API_KEY 等")
+    raise ModelNotConfigured(
+        "免费模型（OpenRouter / Groq）",
+        "OPENROUTER_API_KEY 或 GROQ_API_KEY（在服务端 .env 配置其一即可，免费申请、无需绑卡）",
+    )
 
 
 def backup_for(spec: ModelSpec) -> ModelSpec | None:
-    """同一任务找一个不同厂商、已配置 Key 的备用模型（不跨模型伪装）。"""
-    for candidate in MODELS:
+    """备用模型只能同级：免费模型失败时绝不会切到收费模型；换厂商但保持免费。"""
+    if not is_free_class(spec):
+        # 付费模型之间也不自动替用户换，避免产生未确认的费用
+        return None
+    for slug in FREE_FIRST:
+        candidate = BY_SLUG[slug]
         if candidate.provider != spec.provider and api_key_for(candidate.provider):
             return candidate
     return None
@@ -80,6 +79,12 @@ async def stream_with_fallback(
             return
         except ModelNotConfigured:
             raise
+        except FreeQuotaError as exc:
+            # 额度/限流类错误：不在同一模型上重试（重试只会继续消耗当日次数）
+            if emitted > 0:
+                raise PartialStreamError(exc.message, emitted) from exc
+            last_error = exc
+            break
         except Exception as exc:  # noqa: BLE001
             if emitted > 0:
                 raise PartialStreamError(str(exc), emitted) from exc
@@ -139,8 +144,11 @@ def model_catalog() -> list[dict]:
             "provider_label": spec.provider_label,
             "configured": api_key_for(spec.provider) is not None,
             "free_tier": spec.free_tier,
+            "zero_cost": spec.zero_cost,
+            "free_limits": spec.free_limits,
             "note": spec.note,
             "docs": provider["docs"],
+            "free_docs": provider.get("free_docs"),
             "key_env": provider["key_env"],
         })
     return out
@@ -153,6 +161,8 @@ def provider_catalog() -> list[dict]:
             "label": p["label"],
             "configured": api_key_for(pid) is not None,
             "key_env": p["key_env"],
+            "free_limits": p.get("free_limits"),
+            "free_docs": p.get("free_docs"),
             "models": [m.slug for m in MODELS if m.provider == pid],
         }
         for pid, p in PROVIDERS.items()

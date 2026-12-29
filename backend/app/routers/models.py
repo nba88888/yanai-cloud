@@ -2,7 +2,7 @@ from fastapi import APIRouter
 from sqlalchemy import func, select
 
 from app.deps import CurrentUser, DbSession
-from app.llm.registry import MODELS
+from app.llm.registry import MODELS, is_free_class
 from app.llm.service import model_catalog, provider_catalog
 from app.models import ModelUsage
 
@@ -10,8 +10,8 @@ router = APIRouter(prefix="/api/v1", tags=["models"])
 
 
 def _paid(spec) -> bool:
-    """有官方免费额度的模型按"免费优先"处理；其余一律视为付费，需确认。"""
-    return not spec.free_tier
+    """零价变体与有官方免费额度的模型按"免费优先"处理；其余（含可能计费的自动路由）一律付费，需确认。"""
+    return not is_free_class(spec)
 
 
 @router.get("/models")

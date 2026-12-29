@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
 from app.deps import CurrentUser, DbSession
-from app.llm.client import ModelNotConfigured
+from app.llm.client import FreeQuotaError, ModelNotConfigured
 from app.llm.pricing import estimate_cost
 from app.llm.registry import PROVIDERS
 from app.llm.service import PartialStreamError, build_messages, pick_model, record_usage, stream_with_fallback
@@ -118,6 +118,8 @@ async def chat_stream(payload: ChatStreamIn, request: Request, db: DbSession, us
             "type": "meta", "model": spec.slug, "label": spec.label,
             "provider": spec.provider_label, "fallback_from": None,
             "paid": paid, "estimate_usd": estimate["usd"] if paid else 0,
+            "zero_cost": spec.zero_cost,
+            "free_limits": spec.free_limits,
             "memory_used": memory_used,
             "memory_injected_chars": len(memory_text),
         })
@@ -140,6 +142,9 @@ async def chat_stream(payload: ChatStreamIn, request: Request, db: DbSession, us
             # 已经输出过内容：不再重试、不再切换，避免重复/混合回复
             partial = True
             failure = f"上游在输出过程中中断（已保留已生成内容，未重试）：{exc}"
+        except FreeQuotaError as exc:
+            # 免费额度不足/限流：明确报错，绝不切收费模型
+            failure = exc.message
         except ModelNotConfigured as exc:
             failure = str(exc)
         except Exception as exc:  # noqa: BLE001

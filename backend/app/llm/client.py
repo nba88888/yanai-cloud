@@ -13,7 +13,7 @@ from typing import AsyncIterator
 
 import httpx
 
-from app.llm.registry import PROVIDERS, ModelSpec
+from app.llm.registry import PROVIDERS, ModelSpec, is_free_class
 
 
 class ModelNotConfigured(RuntimeError):
@@ -27,6 +27,22 @@ class UpstreamError(RuntimeError):
     def __init__(self, status: int, detail: str):
         super().__init__(f"上游返回 {status}：{detail[:200]}")
         self.status = status
+
+
+class FreeQuotaError(UpstreamError):
+    """免费额度不足 / 限流 / 余额为负：明确报错，绝不自动切到收费模型。"""
+
+    def __init__(self, status: int, detail: str):
+        if status == 402:
+            reason = "账户额度不足或余额为负（HTTP 402）"
+        else:
+            reason = "免费额度已用完或触发限流（HTTP 429）"
+        super().__init__(status, detail)
+        self.message = (
+            f"{reason}。本平台不会自动切换到任何收费模型；"
+            f"请稍后重试（免费额度按天重置），或显式选择其他模型。上游原文：{detail[:160]}"
+        )
+        self.args = (self.message,)
 
 
 @dataclass
@@ -92,8 +108,10 @@ async def stream_chat(spec: ModelSpec, messages: list[dict], timeout: float = 90
         async with client.stream("POST", url, headers=_headers(spec, key), json=body) as res:
             if res.status_code >= 400:
                 detail = (await res.aread()).decode("utf-8", "ignore")
+                if res.status_code in (429, 402) and is_free_class(spec):
+                    raise FreeQuotaError(res.status_code, detail)
                 raise UpstreamError(res.status_code, detail)
-            usage = Usage()
+            usage = Usage(source="missing")  # 厂商没给 usage 就保持 missing，绝不冒充 provider
             raw_model = None
             async for line in res.aiter_lines():
                 if not line:

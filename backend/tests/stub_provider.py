@@ -23,6 +23,17 @@ class _Handler(BaseHTTPRequestHandler):
         model = body.get("model", "")
         LAST_REQUESTS.append(body)
 
+        if "[QUOTA]" in json.dumps(body, ensure_ascii=False):
+            # 模拟免费额度耗尽：OpenRouter 风格 429，用于验证"明确报错且不切付费"
+            self.send_response(429)
+            payload = json.dumps({"error": {"message": "free model daily limit reached", "code": 429}},
+                                 ensure_ascii=False).encode()
+            self.send_header("content-type", "application/json")
+            self.send_header("content-length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+            return
+
         if model == "gpt-4o-mini":  # 故意全失败，用来触发备用模型
             self.send_response(500)
             self.send_header("content-type", "application/json")
@@ -63,7 +74,8 @@ class _Handler(BaseHTTPRequestHandler):
             self.wfile.flush()
         usage = {"id": "chatcmpl-stub", "model": model, "choices": [],
                  "usage": {"prompt_tokens": 37, "completion_tokens": 12}}
-        self.wfile.write(f"data: {json.dumps(usage)}\n\n".encode())
+        if "[NOUSAGE]" not in json.dumps(body, ensure_ascii=False):
+            self.wfile.write(f"data: {json.dumps(usage)}\n\n".encode())
         self.wfile.write(b"data: [DONE]\n\n")
         self.wfile.flush()
 

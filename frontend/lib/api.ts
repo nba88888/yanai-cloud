@@ -32,6 +32,8 @@ export type ModelInfo = {
   provider_label: string;
   configured: boolean;
   free_tier: boolean;
+  zero_cost?: boolean;
+  free_limits?: string | null;
   note: string;
   docs: string;
   key_env: string;

@@ -252,7 +252,7 @@ def test_analyze_without_key_is_explicit_error(user_factory, monkeypatch):
     monkeypatch.delenv("GROQ_API_KEY", raising=False)   # 真的把 Key 拿掉，模拟"没接模型"
     res = user["client"].post(
         f"/api/v1/knowledge/files/{body['id']}/analyze",
-        json={"model_slug": "groq/llama-3-3-70b"},
+        json={"model_slug": "groq/gpt-oss-120b"},
         headers=user["w"],
     )
     assert res.status_code == 409
@@ -267,7 +267,7 @@ def test_analyze_streams_real_sse_and_saves_analysis(user_factory, db_session, s
     body = upload(user["client"], user["w"], "待分析.txt", "盐AI 第六阶段负责文件知识库。预算 1200 元。".encode()).json()
     with user["client"].stream(
         "POST", f"/api/v1/knowledge/files/{body['id']}/analyze",
-        json={"model_slug": "groq/llama-3-3-70b", "focus": "总结预算", "save_to_memory": True},
+        json={"model_slug": "groq/gpt-oss-120b", "focus": "总结预算", "save_to_memory": True},
         headers=user["w"],
     ) as res:
         assert res.status_code == 200, res.read()

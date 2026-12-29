@@ -208,7 +208,7 @@ def test_memory_is_injected_into_model_prompt(user_factory, stub):
     cid = _conv(user)
     with user["client"].stream("POST", "/api/v1/chat/stream",
                                json={"conversation_id": cid, "content": "请用极简风格回答：我该先做什么",
-                                     "model_slug": "groq/llama-3-3-70b"}, headers=user["w"]) as res:
+                                     "model_slug": "groq/gpt-oss-120b"}, headers=user["w"]) as res:
         events = [json.loads(l[6:]) for l in res.iter_lines() if l.startswith("data: ")]
     meta = [e for e in events if e["type"] == "meta"][0]
     assert meta["memory_used"], "meta 里必须报告实际用了哪几条记忆"
@@ -273,7 +273,7 @@ def test_free_tier_model_needs_no_confirmation(user_factory, stub):
     cid = _conv(user)
     with user["client"].stream("POST", "/api/v1/chat/stream",
                                json={"conversation_id": cid, "content": "免费模型直连",
-                                     "model_slug": "groq/llama-3-3-70b"}, headers=user["w"]) as res:
+                                     "model_slug": "groq/gpt-oss-120b"}, headers=user["w"]) as res:
         assert res.status_code == 200
 
 
@@ -284,7 +284,7 @@ def test_partial_stream_abort_keeps_single_reply(user_factory, db_session, stub)
     cid = _conv(user)
     with user["client"].stream("POST", "/api/v1/chat/stream",
                                json={"conversation_id": cid, "content": "会中途断开的请求 [ABORT]",
-                                     "model_slug": "groq/llama-3-3-70b"}, headers=user["w"]) as res:
+                                     "model_slug": "groq/gpt-oss-120b"}, headers=user["w"]) as res:
         events = [json.loads(l[6:]) for l in res.iter_lines() if l.startswith("data: ")]
     deltas = "".join(e["text"] for e in events if e["type"] == "delta")
     assert deltas == "前半段还没说完", "中断前已输出的内容不能被重复"
