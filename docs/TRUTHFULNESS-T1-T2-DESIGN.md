@@ -1,10 +1,19 @@
-# 盐AI 真实性机制 T1+T2 设计稿 v4（第四次修订·待独立审查）
+# 盐AI 真实性机制 T1+T2 设计稿 v5（第五次修订·待独立审查）
 
-- 文档状态：**设计稿 v4，仅文档；仓库内无任何业务代码改动**
+- 文档状态：**设计稿 v5，仅文档；仓库内无任何业务代码改动**
 - 基线：`phase9/free-models` = `f169a1f1e13da49c483ccfb9ee67c1892868929d`
 - 分支：`work/truthfulness-t1t2`（独立分支；不修改 phase9/free-models，不合并、不部署、不重启）
 - 范围：T1「证据链底座」+ T2「检索接入聊天主链路」，见 §11 的边界表
 - 硬约束：不跑迁移、不改 `.env`、不发起任何真实模型请求或付费调用；本轮未执行 pytest
+
+## 0-00. v4 → v5 修改记录（逐条对照五次审查意见）
+
+| # | 五次审查意见 | v5 处理位置 | 改动性质 |
+| --- | --- | --- | --- |
+| 一 | T-INT-20 用 `time.sleep(1.2)` 短于外层 1.5s，可能正常结束，无法证明 `abandon_on_cancel=True` 生效 | §13.2 T-INT-20 改为"可释放闸门"：worker 阻塞 3s 或等待 `threading.Event`，主请求 1.5s 放弃后继续；分列记录"主请求耗时"与"后台任务结束耗时"；明令禁止 mock 直接返回 timeout | 删除不可靠断言（1.2s < 1.5s） |
+| 二 | T-INT-21 用 `threading.active_count()` 判线程退出不可靠（anyio 复用空闲线程） | 新增 §7.7f「任务登记与指标」；T-INT-21 改用 `RetrievalTaskRegistry`（task_id/inflight/finished/abandoned）+ `pool.checkedout()` + 复用连接再检索成功 | 删除线程数断言，改为可追踪任务计数 |
+| 三 | T-INT-22 需确认真正触发外层超时，并说明三类指标如何分别验证 | T-INT-22 明确每次 worker 阻塞 ≥3s、逐次断言 `abandoned_total` 递增；分别验证熔断计数 / 后台任务计数 / 连接池 gauge | 补全断言口径，避免"假超时" |
+| 四 | 仍只改文档 | §16 | 无代码/配置/迁移/部署/真实调用 |
 
 ## 0-0. v3 → v4 修改记录（逐条对照四次审查意见）
 
@@ -488,17 +497,18 @@ def _worker(query: str, user_id: int, timeout_ms: int) -> list[dict]:
 - `starlette/concurrency.py:35-39` 的 `run_in_threadpool` 就是 `await anyio.to_thread.run_sync(func, *args)`，**不传 `abandon_on_cancel`**；
 - `anyio/to_thread.py:30` 默认 `abandon_on_cancel: bool = False`，文档原文：`False` 表示"忽略宿主任务的取消，直到 worker 线程完成"。
 
-因此 **用 `asyncio.wait_for(run_in_threadpool(...), 0.8)` 不会在 0.8s 返回**：取消会被 anyio 挂起，`wait_for` 继续等到线程结束才抛 `TimeoutError`，主请求被拖到查询真正结束。这是 v3 的错误假设，v4 修正为两级：
+因此 **用 `asyncio.wait_for(run_in_threadpool(...), 0.8)` 不会在 0.8s 返回**：取消会被 anyio 挂起，`wait_for` 继续等到线程结束才抛 `TimeoutError`，主请求被拖到查询真正结束。这是 v3 的错误假设（v4 引入两级方案，v5 补上「真正触发放弃」的测试口径）：
 
 ```text
 # 一级：DB 侧硬边界（正常路径，确定性）
+raw = None
 status, hits = "ok", []
 with anyio.move_on_after(timeout_ms / 1000 + 0.7) as scope:        # 1.5s 兜底，防 DB 侧不响应
     raw = await anyio.to_thread.run_sync(_worker, query, user_id, timeout_ms,
                                          abandon_on_cancel=True)   # 关键：超时立即放弃等待
 if scope.cancelled_caught:
-    status = "timeout"          # 主请求立刻继续，worker 被放弃（仍会自己收尾）
-elif isinstance(raw, _QueryCancelled):
+    status = "timeout"          # 主请求立刻继续；registry.abandoned_total += 1，inflight 仍为 1
+elif raw is None or isinstance(raw, _QueryCancelled):
     status = "timeout"          # PG 按 statement_timeout 取消了查询
 ```
 
@@ -529,7 +539,27 @@ elif isinstance(raw, _QueryCancelled):
 
 #### d. 客户端断连：只影响 `gen()` 的消费，不影响 worker 的创建/收尾（检索在流开始前完成，此时还没有响应对象）。
 
-#### e. 可验证点（与 §13.2 的 T-INT-17/19/20/21/22 一一对应）：语句顺序、会话对象不同一、超时后落库成功、线程数与 `pool.checkedout()` 归零、连续超时不耗尽资源。
+#### e. 可验证点（与 §13.2 的 T-INT-17/19/20/21/22 一一对应）：语句顺序、会话对象不同一、超时后落库成功、**任务计数归零**（不是线程数）、`pool.checkedout()` 归零、连续超时不耗尽资源。
+
+**为什么不能看线程数**：`anyio.to_thread.run_sync` 走的是 anyio 的工作线程池，空闲工作线程会被保留并复用（默认 limiter 40），`threading.active_count()` 在任务结束后**本就不会回到"零新增"**，且在别的 `run_in_threadpool` 调用（如索引）并发时抖动。用它判断"线程泄漏"既不灵敏也不可靠 —— v4 的写法已废弃。
+
+#### f. 任务登记与可观测指标（供测试与线上监控共用）
+
+```text
+RetrievalTaskRegistry（进程内，truthfulness/retrieval.py 模块级）
+  task_id         : uuid4 hex（每次检索一个）
+  started_total   : 启动成功的任务数（熔断命中时**不增加**）
+  finished_total  : 走到 finally 的任务数（含被放弃后自行结束的）
+  abandoned_total : 主请求已放弃、任务仍在跑的次数
+  inflight        : started_total - finished_total 的实时值（gauge）
+  last_finish_at  : 最近一次完成的单调时间
+  log_fields      : task_id, user_id_hash, elapsed_ms, abandoned(bool), exit(sql_cancelled|ok|error)
+```
+
+- 每个 worker 在**创建 Session 之前**登记（`task_id` 生成于此），在 `finally: s.close()` **之后**注销（注销顺序很重要：先归还连接再减 inflight，保证"inflight=0 ⇒ 连接已归还"）；
+- 被放弃的任务仍在 `finally` 注销，因此 `inflight` 会回到 0，可用来判断"被放弃任务最终结束"；
+- 线上指标：`retrieval_inflight`（gauge）、`retrieval_abandoned_total`（counter）、`retrieval_pool_timeout_total`（counter）、`retrieval_orphan`（日志事件，含 elapsed）；
+- 测试钩子：`reset_stats()` 仅测试可用；`pool.checkedout()` 直接读 SQLAlchemy 池 gauge。这四类指标互不替代：**任务计数**证明"任务是否结束"，**池 gauge** 证明"连接是否归还"，**熔断计数**证明"是否进入保护"，**日志**证明"被放弃事实"。
 
 ## 8. SSE 协议扩展与前后端兼容（依据见 §10）
 
@@ -702,9 +732,9 @@ TruthOutcome: verdict / evidence[] / claims[] / notices[] / usage_status / truth
 | **T-INT-17** | **检索会话隔离** | monkeypatch `retrieval` 记录 `id(session)`；断言 `retrieval_session is not request_session`；检索后请求会话仍可 `commit` 助手消息，无 `PendingRollbackError` |
 | **T-INT-18** | **池耗尽** | 把检索专用池占满（size=2）后触发检索：`verdict=retrieval_failed`、`error_kind=pool_timeout`、HTTP 200、耗时不 > 1.5s |
 | **T-INT-19** | **事务语句顺序 + 只读可执行** | SQLAlchemy `before_cursor_execute` 事件按序记录语句：第 1 条 `SET TRANSACTION READ ONLY`，第 2 条含 `set_config('statement_timeout'`，第 3 条含 `lock_timeout`，其后才是 `SELECT ... knowledge_chunks`；检索正常返回（`status=ok`、`hits>0`）；整段无 `must be called before any query` 异常；且**故意把顺序改反的负样本**必须抛该错误（证明测试真能测出顺序问题） |
-| **T-INT-20** | **检索超时后主聊天流程继续** | monkeypatch `search` 为 `time.sleep(1.2)`：HTTP 200；`meta.retrieval_status=timeout`；`done.verdict=retrieval_timeout`；助手消息**已落库**（`messages` 有该行、`truth_verdict=retrieval_timeout`）；`answer_claims` 有行且 note=`retrieval_timeout`；请求总耗时 < 2.0s（外层 1.5s 放弃生效） |
-| **T-INT-21** | **被放弃线程最终退出、连接归还** | 触发一次超时后轮询最多 3s：`retrieval_engine.pool.checkedout() == 0`；`threading.active_count()` 回到基线；日志出现 `retrieval_orphan`（含 elapsed）；该连接再被复用时不残留 `statement_timeout`（新会话查 `SHOW statement_timeout` 为服务器默认值） |
-| **T-INT-22** | **连续超不耗尽线程/连接** | 连续 5 次超时请求：第 6 次正常检索必须 `status=ok`（池未被占死）；结束时 `checkedout()==0`、线程数回基线；`retrieval_abandoned_total>=5`；若配熔断阈值（5 分钟 >3 次）则第 4 次起返回 `status=error`（两种配置都断言：默认阈值下不熔断，低阈值下必熔断） |
+| **T-INT-20** | **检索超时后主聊天流程继续（真触发外层放弃）** | 用闸门而不是固定 sleep：`gate = threading.Event()`，monkeypatch 内层 `search` 为 `gate.wait(3.0)`（>1.5s 外层，且**不是**直接返回 timeout 的 mock）。时序断言：①主请求 `elapsed_main < 2.0s`（证明 1.5s 放弃生效，而不是等 3s）；②主请求返回时 `inflight == 1`（后台任务仍在跑，证明 `abandon_on_cancel=True` 真的放弃了等待）；③HTTP 200 + `meta.retrieval_status=timeout` + `done.verdict=retrieval_timeout`；④助手消息已落库、`messages.truth_verdict=retrieval_timeout`、`answer_claims.note=retrieval_timeout`；⑤随后 `gate.set()`，轮询 ≤3s 直到 `inflight==0`，记录 `elapsed_worker >= 1.5s` 且 `elapsed_worker > elapsed_main`（**两个耗时分开断言**）；⑥禁止项：测试中不得 monkeypatch `retrieve_for_chat` 直接返回 `RetrievalResult(status="timeout")`，那样测不到放弃路径 |
+| **T-INT-21** | **被放弃任务最终结束、连接归还（不用线程数）** | 触发一次超时（同 T-INT-20 闸门，worker 阻塞 3s）→ `gate.set()` 后轮询 ≤3s，逐条断言：①每次检索都有可追踪 `task_id`（日志与 registry 一致，`started_total` +1）；②`inflight == 0`（未完成任务计数归零，等价于"被放弃任务已结束"）；③`retrieval_engine.pool.checkedout() == 0`；④**连接可再复用**：紧接着发起一次正常检索必须 `status=ok`（证明确实还回了健康连接）；⑤新会话执行 `SHOW statement_timeout` 等于服务器默认值（事务级设置未泄漏到连接池的下一个使用者）；⑥`retrieval_orphan` 日志出现且 `abandoned=true`；⑦**不得**断言 `threading.active_count()` 回基线——anyio 保留空闲工作线程是正常行为，不是泄漏 |
+| **T-INT-22** | **连续超时不耗尽资源 + 熔断分别验证** | 两轮，每轮 5 次请求，每次 worker 都用新的 `threading.Event` 阻塞 **3.0s**（>1.5s），确保**每次都真的触发外层放弃**：每轮每次断言 `elapsed_main < 2.0s` 且 `inflight == 1`（假超时会在这里失败：若 worker 先结束则 inflight 已 0）。幂等释放：每轮结束后 `gate.set()` 全部放行，轮询 ≤5s 至 `inflight==0`、`checkedout()==0`。三类指标分开验：①**后台任务计数**：`started_total == finished_total`、`inflight==0`；②**连接池 gauge**：`checkedout()==0`，且紧接着一次正常检索 `status=ok`；③**熔断计数**：`abandoned_total` 每轮 +5；再跑第 6 次时——阈值关闭时应正常发起（`started_total` 再 +1）；阈值设为 5 分钟 >3 次时，应返回 `status=error, error_kind=breaker_open` 且 `started_total` **不再增加**（熔断发生在建任务之前） |
 | T-SEC-01 | 跨用户同 URL 登记 | 两行独立、不冲突；A 的 evidence 不指向 B 的 source |
 | T-SEC-02 | public 来源 PATCH/DELETE | 403；DB 未变 |
 | T-SEC-03 | 证据块注入（文档内含 `<<<EVIDENCE_END>>>`） | 转义生效；system prompt 不出现第二个结束标记 |
