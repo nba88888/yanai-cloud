@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 from difflib import SequenceMatcher
 
 from sqlalchemy import or_, select, text, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as OrmSession
 
 from app.memory.extractor import CATEGORY_LABEL, Candidate, normalize
@@ -19,13 +20,22 @@ def utcnow() -> datetime:
 
 def get_settings(db: OrmSession, user_id: int) -> MemorySetting:
     row = db.get(MemorySetting, user_id)
-    if row is None:
+    if row is not None:
+        return row
+    try:
         row = MemorySetting(user_id=user_id)
         db.add(row)
         db.commit()
         db.refresh(row)
         db.commit()
-    return row
+        return row
+    except IntegrityError:
+        # 并发首次访问会同时插入默认设置，主键冲突说明别的请求已经建好了，直接读回来
+        db.rollback()
+        row = db.get(MemorySetting, user_id)
+        if row is None:
+            raise
+        return row
 
 
 def audit(db: OrmSession, user_id: int, memory_id: int | None, action: str, detail: str | None = None) -> None:
