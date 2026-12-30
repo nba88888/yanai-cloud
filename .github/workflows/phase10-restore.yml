@@ -1,0 +1,158 @@
+name: phase10 refresh-restore
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  frontend-unit-build:
+    name: 前端单测 + 生产构建
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: 安装依赖
+        working-directory: frontend
+        run: npm ci
+      - name: 前端单元测试（刷新恢复纯函数）
+        working-directory: frontend
+        run: npm run test:unit
+      - name: 前端生产构建
+        working-directory: frontend
+        run: npm run build
+
+  backend-pytest:
+    name: 后端 pytest（真实 PostgreSQL）
+    runs-on: ubuntu-22.04
+    services:
+      postgres:
+        image: postgres:14
+        env:
+          POSTGRES_USER: yanai
+          POSTGRES_PASSWORD: change_this_local_password
+          POSTGRES_DB: yanai_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U yanai"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgresql+psycopg://yanai:change_this_local_password@127.0.0.1:5432/yanai_test
+      DATABASE_URL: postgresql+psycopg://yanai:change_this_local_password@127.0.0.1:5432/yanai_test
+      ENVIRONMENT: development
+      SECRET_KEY: ci-only-secret-key-0123456789abcdef0123456789
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 安装后端依赖
+        working-directory: backend
+        run: |
+          python -m pip install -q --upgrade pip
+          pip install -q -r requirements.txt -r requirements-dev.txt
+      - name: pytest
+        working-directory: backend
+        run: python -m pytest tests -q
+
+  e2e-restore:
+    name: 第十阶段 E2E（真实浏览器 + 真实 PostgreSQL）
+    runs-on: ubuntu-22.04
+    needs: [frontend-unit-build, backend-pytest]
+    services:
+      postgres:
+        image: postgres:14
+        env:
+          POSTGRES_USER: yanai
+          POSTGRES_PASSWORD: change_this_local_password
+          POSTGRES_DB: yanai_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U yanai"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql+psycopg://yanai:change_this_local_password@127.0.0.1:5432/yanai
+      ENVIRONMENT: development
+      SECRET_KEY: ci-only-secret-key-0123456789abcdef0123456789
+      API_PROXY_TARGET: http://127.0.0.1:8000
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: 建 E2E 用的业务库
+        env:
+          PGPASSWORD: change_this_local_password
+        run: |
+          psql -h 127.0.0.1 -U yanai -d yanai_test -c 'CREATE DATABASE yanai'
+
+      - name: 安装后端依赖并迁移
+        working-directory: backend
+        run: |
+          python -m pip install -q --upgrade pip
+          pip install -q -r requirements.txt
+          alembic upgrade head
+
+      - name: 启动后端
+        working-directory: backend
+        run: |
+          nohup python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 > /tmp/uvicorn.log 2>&1 &
+          for i in $(seq 1 60); do
+            curl -sf http://127.0.0.1:8000/api/v1 > /dev/null && echo "backend up" && exit 0
+            sleep 1
+          done
+          echo "后端未起来："; tail -40 /tmp/uvicorn.log; exit 1
+
+      - name: 安装前端依赖并构建
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+
+      - name: 启动前端
+        working-directory: frontend
+        run: |
+          nohup npm run start > /tmp/next.log 2>&1 &
+          for i in $(seq 1 60); do
+            curl -sf http://127.0.0.1:3000/ > /dev/null && echo "frontend up" && exit 0
+            sleep 1
+          done
+          echo "前端未起来："; tail -40 /tmp/next.log; exit 1
+
+      - name: 安装 headless chromium（E2E 驱动用，固定 /usr/local/bin/chromium）
+        run: |
+          npx -y playwright@1.49.0 install --with-deps chromium
+          CHROME_BIN=$(ls -d ~/.cache/ms-playwright/chromium-*/chrome-linux/chrome | head -1)
+          echo "chromium: $CHROME_BIN"
+          sudo ln -sf "$CHROME_BIN" /usr/local/bin/chromium
+          /usr/local/bin/chromium --version
+
+      - name: E2E · 刷新恢复主流程
+        run: node tools/e2e-phase10.mjs
+
+      - name: E2E · 恢复健壮性（存储禁用 / 404 / 401 / StrictMode 请求数）
+        run: node tools/e2e-phase10b.mjs
+
+      - name: 上传 E2E 证据
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: phase10-e2e-evidence
+          path: |
+            evidence/phase10-restore/
+            /tmp/uvicorn.log
+            /tmp/next.log
+          if-no-files-found: warn
