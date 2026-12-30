@@ -1,0 +1,4 @@
+﻿2026-12-30T00:07:26.2131784Z ##[group]Run npx tsc --noEmit 2>&1 | tee ../evidence/ci-frontend-tsc.log
+2026-12-30T00:07:26.2132284Z [36;1mnpx tsc --noEmit 2>&1 | tee ../evidence/ci-frontend-tsc.log[0m
+2026-12-30T00:07:26.2163598Z shell: /usr/bin/bash -e {0}
+2026-12-30T00:07:26.2163928Z ##[endgroup]

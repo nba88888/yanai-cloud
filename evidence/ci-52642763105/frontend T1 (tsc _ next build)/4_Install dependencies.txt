@@ -1,0 +1,6 @@
+﻿2026-12-30T00:07:13.2755733Z ##[group]Run npm ci --no-audit --no-fund
+2026-12-30T00:07:13.2756869Z [36;1mnpm ci --no-audit --no-fund[0m
+2026-12-30T00:07:13.3087059Z shell: /usr/bin/bash -e {0}
+2026-12-30T00:07:13.3087999Z ##[endgroup]
+2026-12-30T00:07:26.1752006Z 
+2026-12-30T00:07:26.1757286Z added 30 packages in 13s

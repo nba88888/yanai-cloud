@@ -1,0 +1,58 @@
+﻿2026-12-30T00:07:57.8252604Z ##[group]Run python -m pytest tests -q 2>&1 | tee ../evidence/ci-backend-full.log
+2026-12-30T00:07:57.8253039Z [36;1mpython -m pytest tests -q 2>&1 | tee ../evidence/ci-backend-full.log[0m
+2026-12-30T00:07:57.8253306Z [36;1mtest ${PIPESTATUS[0]} -eq 0[0m
+2026-12-30T00:07:57.8270044Z shell: /usr/bin/bash -e {0}
+2026-12-30T00:07:57.8270213Z env:
+2026-12-30T00:07:57.8270704Z   DATABASE_URL: ***127.0.0.1:5432/yanai_test
+2026-12-30T00:07:57.8271060Z   TEST_DATABASE_URL: ***127.0.0.1:5432/yanai_test
+2026-12-30T00:07:57.8271288Z   SECRET_KEY: ci-secret-key-0123456789abcdef0123456789
+2026-12-30T00:07:57.8271503Z   ENVIRONMENT: development
+2026-12-30T00:07:57.8271706Z   pythonLocation: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-30T00:07:57.8271990Z   PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib/pkgconfig
+2026-12-30T00:07:57.8272272Z   Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-30T00:07:57.8272524Z   Python2_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-30T00:07:57.8272815Z   Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-30T00:07:57.8273076Z   LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib
+2026-12-30T00:07:57.8273297Z ##[endgroup]
+2026-12-30T00:08:32.9676149Z ........................................................................ [ 46%]
+2026-12-30T00:08:49.5179999Z ........................................................................ [ 92%]
+2026-12-30T00:08:49.8893910Z ...........                                                              [100%]
+2026-12-30T00:08:49.8894473Z =============================== warnings summary ===============================
+2026-12-30T00:08:49.8895084Z ../../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+2026-12-30T00:08:49.8896473Z   /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+2026-12-30T00:08:49.8897665Z     _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+2026-12-30T00:08:49.8898063Z 
+2026-12-30T00:08:49.8898280Z tests/test_phase2.py::test_db_health_reports_real_tables
+2026-12-30T00:08:49.8898775Z   /home/runner/work/yanai-cloud/yanai-cloud/backend/app/main.py:58: DeprecationWarning: 
+2026-12-30T00:08:49.8899529Z           on_event is deprecated, use lifespan event handlers instead.
+2026-12-30T00:08:49.8899882Z   
+2026-12-30T00:08:49.8900070Z           Read more about it in the
+2026-12-30T00:08:49.8900516Z           [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).
+2026-12-30T00:08:49.8900943Z           
+2026-12-30T00:08:49.8901140Z     @app.on_event("startup")
+2026-12-30T00:08:49.8901296Z 
+2026-12-30T00:08:49.8901457Z tests/test_phase2.py::test_db_health_reports_real_tables
+2026-12-30T00:08:49.8901837Z tests/test_phase2.py::test_db_health_reports_real_tables
+2026-12-30T00:08:49.8902447Z   /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/fastapi/applications.py:4495: DeprecationWarning: 
+2026-12-30T00:08:49.8903086Z           on_event is deprecated, use lifespan event handlers instead.
+2026-12-30T00:08:49.8903419Z   
+2026-12-30T00:08:49.8903607Z           Read more about it in the
+2026-12-30T00:08:49.8904017Z           [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).
+2026-12-30T00:08:49.8904428Z           
+2026-12-30T00:08:49.8904633Z     return self.router.on_event(event_type)
+2026-12-30T00:08:49.8904826Z 
+2026-12-30T00:08:49.8904971Z tests/test_phase2.py::test_db_health_reports_real_tables
+2026-12-30T00:08:49.8905443Z   /home/runner/work/yanai-cloud/yanai-cloud/backend/app/main.py:66: DeprecationWarning: 
+2026-12-30T00:08:49.8906079Z           on_event is deprecated, use lifespan event handlers instead.
+2026-12-30T00:08:49.8906411Z   
+2026-12-30T00:08:49.8906594Z           Read more about it in the
+2026-12-30T00:08:49.8906998Z           [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).
+2026-12-30T00:08:49.8907555Z           
+2026-12-30T00:08:49.8907743Z     @app.on_event("startup")
+2026-12-30T00:08:49.8907892Z 
+2026-12-30T00:08:49.8908037Z tests/test_phase2.py::test_bogus_token_cookie_rejected
+2026-12-30T00:08:49.8909266Z   /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:484: DeprecationWarning: Setting per-request cookies=<...> is being deprecated, because the expected behaviour on cookie persistence is ambiguous. Set cookies directly on the client instance instead.
+2026-12-30T00:08:49.8910449Z     return super().request(
+2026-12-30T00:08:49.8910603Z 
+2026-12-30T00:08:49.8910797Z -- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+2026-12-30T00:08:49.8911197Z 155 passed, 6 warnings in 51.57s

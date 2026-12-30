@@ -1,0 +1,9 @@
+﻿2026-12-30T00:07:44.7747250Z Post job cleanup.
+2026-12-30T00:07:44.8786690Z (node:2104) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-30T00:07:44.8787402Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-30T00:07:44.8998126Z [command]/usr/bin/tar --posix -cf cache.tzst --exclude cache.tzst -P -C /home/runner/work/yanai-cloud/yanai-cloud --files-from manifest.txt --use-compress-program zstdmt
+2026-12-30T00:07:45.3421947Z (node:2104) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-12-30T00:07:46.3354686Z Sent 24510464 of 122264383 (20.0%), 23.4 MBs/sec
+2026-12-30T00:07:47.3364568Z Sent 79429632 of 122264383 (65.0%), 37.8 MBs/sec
+2026-12-30T00:07:48.3359277Z Sent 122264383 of 122264383 (100.0%), 38.9 MBs/sec
+2026-12-30T00:07:48.9486719Z Cache saved with the key: node-cache-Linux-x64-npm-3f2e2804cd1e0d670539ddb7e635145322b07795622fa0f371defc9b0f6f102b

@@ -1,0 +1,52 @@
+﻿2026-12-30T00:07:41.5823940Z ##[group]Run python -m pytest tests/test_phase9_truthfulness_unit.py -q 2>&1 | tee ../evidence/ci-t1-unit.log
+2026-12-30T00:07:41.5824486Z [36;1mpython -m pytest tests/test_phase9_truthfulness_unit.py -q 2>&1 | tee ../evidence/ci-t1-unit.log[0m
+2026-12-30T00:07:41.5824819Z [36;1mtest ${PIPESTATUS[0]} -eq 0[0m
+2026-12-30T00:07:41.5842532Z shell: /usr/bin/bash -e {0}
+2026-12-30T00:07:41.5842710Z env:
+2026-12-30T00:07:41.5843280Z   DATABASE_URL: ***127.0.0.1:5432/yanai_test
+2026-12-30T00:07:41.5843680Z   TEST_DATABASE_URL: ***127.0.0.1:5432/yanai_test
+2026-12-30T00:07:41.5844039Z   SECRET_KEY: ci-secret-key-0123456789abcdef0123456789
+2026-12-30T00:07:41.5844254Z   ENVIRONMENT: development
+2026-12-30T00:07:41.5844460Z   pythonLocation: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-30T00:07:41.5844747Z   PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib/pkgconfig
+2026-12-30T00:07:41.5845032Z   Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-30T00:07:41.5845282Z   Python2_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-30T00:07:41.5845680Z   Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-30T00:07:41.5845935Z   LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib
+2026-12-30T00:07:41.5846149Z ##[endgroup]
+2026-12-30T00:07:46.6775626Z ................................                                         [100%]
+2026-12-30T00:07:46.6776150Z =============================== warnings summary ===============================
+2026-12-30T00:07:46.6776759Z ../../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+2026-12-30T00:07:46.6778057Z   /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+2026-12-30T00:07:46.6779210Z     _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+2026-12-30T00:07:46.6779639Z 
+2026-12-30T00:07:46.6780057Z tests/test_phase9_truthfulness_unit.py::test_src_03_same_owner_same_url_conflict
+2026-12-30T00:07:46.6780563Z   /home/runner/work/yanai-cloud/yanai-cloud/backend/app/main.py:58: DeprecationWarning: 
+2026-12-30T00:07:46.6780915Z           on_event is deprecated, use lifespan event handlers instead.
+2026-12-30T00:07:46.6781150Z   
+2026-12-30T00:07:46.6781310Z           Read more about it in the
+2026-12-30T00:07:46.6781620Z           [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).
+2026-12-30T00:07:46.6781913Z           
+2026-12-30T00:07:46.6782058Z     @app.on_event("startup")
+2026-12-30T00:07:46.6782184Z 
+2026-12-30T00:07:46.6782343Z tests/test_phase9_truthfulness_unit.py::test_src_03_same_owner_same_url_conflict
+2026-12-30T00:07:46.6782883Z tests/test_phase9_truthfulness_unit.py::test_src_03_same_owner_same_url_conflict
+2026-12-30T00:07:46.6783597Z   /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/fastapi/applications.py:4495: DeprecationWarning: 
+2026-12-30T00:07:46.6784017Z           on_event is deprecated, use lifespan event handlers instead.
+2026-12-30T00:07:46.6784237Z   
+2026-12-30T00:07:46.6784365Z           Read more about it in the
+2026-12-30T00:07:46.6784642Z           [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).
+2026-12-30T00:07:46.6784910Z           
+2026-12-30T00:07:46.6785058Z     return self.router.on_event(event_type)
+2026-12-30T00:07:46.6785193Z 
+2026-12-30T00:07:46.6785339Z tests/test_phase9_truthfulness_unit.py::test_src_03_same_owner_same_url_conflict
+2026-12-30T00:07:46.6785865Z   /home/runner/work/yanai-cloud/yanai-cloud/backend/app/main.py:66: DeprecationWarning: 
+2026-12-30T00:07:46.6786196Z           on_event is deprecated, use lifespan event handlers instead.
+2026-12-30T00:07:46.6786413Z   
+2026-12-30T00:07:46.6786539Z           Read more about it in the
+2026-12-30T00:07:46.6786805Z           [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).
+2026-12-30T00:07:46.6787331Z           
+2026-12-30T00:07:46.6787468Z     @app.on_event("startup")
+2026-12-30T00:07:46.6787578Z 
+2026-12-30T00:07:46.6787715Z -- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+2026-12-30T00:07:46.6787975Z 32 passed, 5 warnings in 3.88s

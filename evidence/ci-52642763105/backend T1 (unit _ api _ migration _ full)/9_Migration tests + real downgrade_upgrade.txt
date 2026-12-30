@@ -1,0 +1,53 @@
+﻿2026-12-30T00:07:53.6763941Z ##[group]Run set -e
+2026-12-30T00:07:53.6764152Z [36;1mset -e[0m
+2026-12-30T00:07:53.6764469Z [36;1mpython -m pytest tests/test_phase9_truthfulness_migration.py -q 2>&1 | tee ../evidence/ci-t1-migration.log[0m
+2026-12-30T00:07:53.6764904Z [36;1malembic downgrade base 2>&1 | tee ../evidence/ci-alembic-downgrade.log[0m
+2026-12-30T00:07:53.6765269Z [36;1malembic current 2>&1 | tee ../evidence/ci-alembic-current-after-downgrade.log[0m
+2026-12-30T00:07:53.6765784Z [36;1malembic upgrade head 2>&1 | tee ../evidence/ci-alembic-upgrade.log[0m
+2026-12-30T00:07:53.6766124Z [36;1malembic current 2>&1 | tee ../evidence/ci-alembic-current-after-upgrade.log[0m
+2026-12-30T00:07:53.6783314Z shell: /usr/bin/bash -e {0}
+2026-12-30T00:07:53.6783480Z env:
+2026-12-30T00:07:53.6783944Z   DATABASE_URL: ***127.0.0.1:5432/yanai_test
+2026-12-30T00:07:53.6784317Z   TEST_DATABASE_URL: ***127.0.0.1:5432/yanai_test
+2026-12-30T00:07:53.6784550Z   SECRET_KEY: ci-secret-key-0123456789abcdef0123456789
+2026-12-30T00:07:53.6784786Z   ENVIRONMENT: development
+2026-12-30T00:07:53.6785026Z   pythonLocation: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-30T00:07:53.6785312Z   PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib/pkgconfig
+2026-12-30T00:07:53.6785795Z   Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-30T00:07:53.6786059Z   Python2_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-30T00:07:53.6786318Z   Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-30T00:07:53.6786579Z   LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib
+2026-12-30T00:07:53.6786800Z ##[endgroup]
+2026-12-30T00:07:55.5153973Z ....                                                                     [100%]
+2026-12-30T00:07:55.5154539Z =============================== warnings summary ===============================
+2026-12-30T00:07:55.5155156Z ../../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+2026-12-30T00:07:55.5156069Z   /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+2026-12-30T00:07:55.5156772Z     _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+2026-12-30T00:07:55.5157018Z 
+2026-12-30T00:07:55.5157187Z -- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+2026-12-30T00:07:55.5157468Z 4 passed, 1 warning in 1.36s
+2026-12-30T00:07:56.0238487Z INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+2026-12-30T00:07:56.0239093Z INFO  [alembic.runtime.migration] Will assume transactional DDL.
+2026-12-30T00:07:56.0299233Z INFO  [alembic.runtime.migration] Running downgrade a1c9e7f20b31 -> f8a3d1c2b5e7, phase9 truthfulness T1: sources / evidence / answer_claims + 证据列扩展
+2026-12-30T00:07:56.0387067Z INFO  [alembic.runtime.migration] Running downgrade f8a3d1c2b5e7 -> d7e2a1b9c4f3, phase8 devices: 配对码、设备、任务队列（设备任务中心）
+2026-12-30T00:07:56.0417188Z INFO  [alembic.runtime.migration] Running downgrade d7e2a1b9c4f3 -> c6d1f0a6e5b1, phase7 user preferences（主题与壁纸）
+2026-12-30T00:07:56.0430396Z INFO  [alembic.runtime.migration] Running downgrade c6d1f0a6e5b1 -> b1be196a7eab, phase6 knowledge files chunks
+2026-12-30T00:07:56.0479105Z INFO  [alembic.runtime.migration] Running downgrade b1be196a7eab -> e1cc086f6005, phase5 memories settings audit
+2026-12-30T00:07:56.0516492Z INFO  [alembic.runtime.migration] Running downgrade e1cc086f6005 -> 2ddb5c2264c3, phase4 model usage
+2026-12-30T00:07:56.0540068Z INFO  [alembic.runtime.migration] Running downgrade 2ddb5c2264c3 -> 526f851fd439, phase3 sessions throttle security events
+2026-12-30T00:07:56.0584664Z INFO  [alembic.runtime.migration] Running downgrade 526f851fd439 -> , create users conversations messages user_devices
+2026-12-30T00:07:56.5660355Z INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+2026-12-30T00:07:56.5661027Z INFO  [alembic.runtime.migration] Will assume transactional DDL.
+2026-12-30T00:07:57.0968893Z INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+2026-12-30T00:07:57.0969497Z INFO  [alembic.runtime.migration] Will assume transactional DDL.
+2026-12-30T00:07:57.1031608Z INFO  [alembic.runtime.migration] Running upgrade  -> 526f851fd439, create users conversations messages user_devices
+2026-12-30T00:07:57.1202663Z INFO  [alembic.runtime.migration] Running upgrade 526f851fd439 -> 2ddb5c2264c3, phase3 sessions throttle security events
+2026-12-30T00:07:57.1307367Z INFO  [alembic.runtime.migration] Running upgrade 2ddb5c2264c3 -> e1cc086f6005, phase4 model usage
+2026-12-30T00:07:57.1357738Z INFO  [alembic.runtime.migration] Running upgrade e1cc086f6005 -> b1be196a7eab, phase5 memories settings audit
+2026-12-30T00:07:57.1460025Z INFO  [alembic.runtime.migration] Running upgrade b1be196a7eab -> c6d1f0a6e5b1, phase6 knowledge files chunks
+2026-12-30T00:07:57.1556919Z INFO  [alembic.runtime.migration] Running upgrade c6d1f0a6e5b1 -> d7e2a1b9c4f3, phase7 user preferences（主题与壁纸）
+2026-12-30T00:07:57.1581689Z INFO  [alembic.runtime.migration] Running upgrade d7e2a1b9c4f3 -> f8a3d1c2b5e7, phase8 devices: 配对码、设备、任务队列（设备任务中心）
+2026-12-30T00:07:57.1720361Z INFO  [alembic.runtime.migration] Running upgrade f8a3d1c2b5e7 -> a1c9e7f20b31, phase9 truthfulness T1: sources / evidence / answer_claims + 证据列扩展
+2026-12-30T00:07:57.7114943Z INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+2026-12-30T00:07:57.7115683Z INFO  [alembic.runtime.migration] Will assume transactional DDL.
+2026-12-30T00:07:57.7178029Z a1c9e7f20b31 (head)

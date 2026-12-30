@@ -1,6 +1,20 @@
 # T1 独立验收准备报告（本地实跑 + CI 工作流）
 
-被测提交：`540e34d5c56367831a22b5a74f2474a8d6f5e018`（分支 `work/truthfulness-t1-impl`）
+被测代码提交：`540e34d5c56367831a22b5a74f2474a8d6f5e018`（分支 `work/truthfulness-t1-impl`）
+
+**CI 真实运行（已成功）**
+
+    workflow      .github/workflows/truthfulness-t1.yml（远端确认存在，state=active）
+    run id        52642763105
+    运行 SHA      391ad59bc1181b410e8c855a82dad0556fe1f5f7（该提交 = 540e34d + 工作流文件）
+    链接          https://github.com/nba88888/yanai-cloud/actions/runs/52642763105
+    结论          success（backend + frontend 两个 job 全部步骤 success）
+    CI 内真实计数 32 passed（单元）/ 13 passed（API）/ 4 passed（迁移）/ 155 passed（全回归）
+                  alembic current = a1c9e7f20b31 (head) / next build "✓ Compiled successfully"
+    原始日志      evidence/ci-52642763105/（按 job 与步骤逐文件保存，从 Actions 下载的原始 txt）
+
+> 更正：本文件初版写成"已新增工作流"，但当时因 gh 令牌缺 `workflow` scope 被 GitHub 拒绝推送，
+> 分支上确实没有该文件。后经 `gh auth refresh -s workflow` 授权，提交 `391ad59` 才真正推上去并触发运行。
 测试前 `git rev-parse HEAD` 记录于 `evidence/t1-verify-540e34d/commit.txt`，全部日志均在该目录，未做任何篡改或回填。
 
 > 说明：本报告与原始日志由后续的文档提交引入（只新增 `docs/` 与 `evidence/` 文件，不改任何代码）。
