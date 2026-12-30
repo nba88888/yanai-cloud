@@ -272,16 +272,31 @@ def test_weak_passwords_rejected_on_register(client, bad):
     assert res.status_code == 422
 
 
-def test_long_password_not_truncated_at_72_bytes(client):
-    base = "A1" + "x" * 70
-    pw_a = base + "tail-alpha-9"
-    pw_b = base + "tail-bravo-8"
-    assert pw_a[:72] == pw_b[:72]  # 前 72 字节相同，只有 bcrypt 截断才会认为它们相等
-    reg = client.post("/api/v1/auth/register", json={"email": "longpw@example.com", "password": pw_a})
+def test_password_over_72_bytes_rejected_instead_of_truncated(client):
+    """超 72 字节的密码明确拒绝（422），不再“截断后照样能注册”。"""
+    base = "A1" + "x" * 70                    # 正好 72 字节
+    pw_a = base + "tail-alpha-9"              # 85 字节
+    pw_b = base + "tail-bravo-8"              # 前 72 字节与 pw_a 相同
+    assert pw_a[:72] == pw_b[:72]
+    for pw in (pw_a, pw_b):
+        res = client.post("/api/v1/auth/register",
+                          json={"email": "longpw@example.com", "password": pw})
+        assert res.status_code == 422
+        assert "72" in res.json()["detail"]
+
+
+def test_password_at_72_bytes_accepted_and_73_bytes_cannot_login(client):
+    """正好 72 字节可注册；前 72 字节相同的 73 字节密码不能登录（截断等价彻底消失）。"""
+    exact = "A1" + "x" * 70                   # 正好 72 字节
+    longer = exact + "x"                       # 73 字节，前 72 字节与 exact 完全相同
+    assert exact[:72] == longer[:72]
+    reg = client.post("/api/v1/auth/register", json={"email": "longpw2@example.com", "password": exact})
     assert reg.status_code == 201
     client.post("/api/v1/auth/logout", headers={"X-CSRF-Token": reg.json()["csrf_token"]})
-    assert client.post("/api/v1/auth/login", json={"email": "longpw@example.com", "password": pw_b}).status_code == 401
-    assert client.post("/api/v1/auth/login", json={"email": "longpw@example.com", "password": pw_a}).status_code == 200
+    assert client.post("/api/v1/auth/login",
+                       json={"email": "longpw2@example.com", "password": longer}).status_code == 401
+    assert client.post("/api/v1/auth/login",
+                       json={"email": "longpw2@example.com", "password": exact}).status_code == 200
 
 
 # ---------- 安全日志 ----------
