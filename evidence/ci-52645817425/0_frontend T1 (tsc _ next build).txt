@@ -1,0 +1,222 @@
+﻿2026-12-30T00:27:11.4903284Z Current runner version: '2.338.2'
+2026-12-30T00:27:11.4931064Z ##[group]Runner Image Provisioner
+2026-12-30T00:27:11.4932384Z Hosted Compute Agent
+2026-12-30T00:27:11.4933204Z Version: 20261207.648
+2026-12-30T00:27:11.4934123Z Commit: 28fb6ac5947595b6550f32bd231881ac121b6eb5
+2026-12-30T00:27:11.4935080Z Build Date: 2026-12-07T12:11:09Z
+2026-12-30T00:27:11.4935949Z Worker ID: {b06d2ac0-96ed-4262-b485-bba765d7121c}
+2026-12-30T00:27:11.4937002Z Region: eastus2
+2026-12-30T00:27:11.4937679Z Cloud: Azure
+2026-12-30T00:27:11.4938654Z ##[endgroup]
+2026-12-30T00:27:11.4940151Z ##[group]Operating System
+2026-12-30T00:27:11.4940771Z Ubuntu
+2026-12-30T00:27:11.4941323Z 22.04.5
+2026-12-30T00:27:11.4941848Z LTS
+2026-12-30T00:27:11.4942375Z ##[endgroup]
+2026-12-30T00:27:11.4942963Z ##[group]Runner Image
+2026-12-30T00:27:11.4943539Z Image: ubuntu-22.04
+2026-12-30T00:27:11.4944121Z Version: 20261213.390.1
+2026-12-30T00:27:11.4945351Z Included Software: https://github.com/actions/runner-images/blob/ubuntu22/20261213.390/images/ubuntu/Ubuntu2204-Readme.md
+2026-12-30T00:27:11.4946832Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu22%2F20261213.390
+2026-12-30T00:27:11.4947748Z ##[endgroup]
+2026-12-30T00:27:11.4949715Z ##[group]GITHUB_TOKEN Permissions
+2026-12-30T00:27:11.4952003Z Contents: read
+2026-12-30T00:27:11.4952598Z Metadata: read
+2026-12-30T00:27:11.4953154Z Packages: read
+2026-12-30T00:27:11.4953676Z ##[endgroup]
+2026-12-30T00:27:11.4955633Z Secret source: Actions
+2026-12-30T00:27:11.4956516Z Cache mode: write
+2026-12-30T00:27:11.4957400Z Prepare workflow directory
+2026-12-30T00:27:11.5414757Z Prepare all required actions
+2026-12-30T00:27:11.5519687Z Getting action download info
+2026-12-30T00:27:11.9043799Z Download action repository 'actions/checkout@v4' (SHA:11d5960a326750d5838078e36cf38b85af677262)
+2026-12-30T00:27:11.9829312Z Download action repository 'actions/setup-node@v4' (SHA:49933ea5288caeca8642d1e84afbd3f7d6820020)
+2026-12-30T00:27:12.0854727Z Download action repository 'actions/upload-artifact@v4' (SHA:ea165f8d65b6e75b540449e92b4886f43607fa02)
+2026-12-30T00:27:12.3404086Z Complete job name: frontend T1 (tsc / next build)
+2026-12-30T00:27:12.4253169Z ##[group]Run actions/checkout@v4
+2026-12-30T00:27:12.4254327Z with:
+2026-12-30T00:27:12.4254950Z   fetch-depth: 1
+2026-12-30T00:27:12.4255687Z   repository: nba88888/yanai-cloud
+2026-12-30T00:27:12.4260805Z   token: ***
+2026-12-30T00:27:12.4261742Z   ssh-strict: true
+2026-12-30T00:27:12.4262668Z   ssh-user: git
+2026-12-30T00:27:12.4263554Z   persist-credentials: true
+2026-12-30T00:27:12.4264468Z   clean: true
+2026-12-30T00:27:12.4265408Z   sparse-checkout-cone-mode: true
+2026-12-30T00:27:12.4266383Z   fetch-tags: false
+2026-12-30T00:27:12.4267298Z   show-progress: true
+2026-12-30T00:27:12.4268558Z   lfs: false
+2026-12-30T00:27:12.4269351Z   submodules: false
+2026-12-30T00:27:12.4270265Z   set-safe-directory: true
+2026-12-30T00:27:12.4271173Z   allow-unsafe-pr-checkout: false
+2026-12-30T00:27:12.4272538Z ##[endgroup]
+2026-12-30T00:27:12.5685880Z Syncing repository: nba88888/yanai-cloud
+2026-12-30T00:27:12.5702260Z ##[group]Getting Git version info
+2026-12-30T00:27:12.5704843Z Working directory is '/home/runner/work/yanai-cloud/yanai-cloud'
+2026-12-30T00:27:12.5708255Z [command]/usr/bin/git version
+2026-12-30T00:27:12.5713197Z git version 2.56.1
+2026-12-30T00:27:12.5746436Z ##[endgroup]
+2026-12-30T00:27:12.5773279Z Temporarily overriding HOME='/home/runner/work/_temp/bb3bae81-74c3-41ec-b4c7-6fdc561a2d8b' before making global git config changes
+2026-12-30T00:27:12.5776181Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-30T00:27:12.5778815Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/yanai-cloud/yanai-cloud
+2026-12-30T00:27:12.5840154Z Deleting the contents of '/home/runner/work/yanai-cloud/yanai-cloud'
+2026-12-30T00:27:12.5854245Z ##[group]Initializing the repository
+2026-12-30T00:27:12.5858837Z [command]/usr/bin/git init /home/runner/work/yanai-cloud/yanai-cloud
+2026-12-30T00:27:12.6008299Z hint: Using 'master' as the name for the initial branch. This default branch name
+2026-12-30T00:27:12.6031464Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+2026-12-30T00:27:12.6040956Z hint: to use in all of your new repositories, which will suppress this warning,
+2026-12-30T00:27:12.6043153Z hint: call:
+2026-12-30T00:27:12.6044274Z hint:
+2026-12-30T00:27:12.6045750Z hint: 	git config --global init.defaultBranch <name>
+2026-12-30T00:27:12.6047218Z hint:
+2026-12-30T00:27:12.6048790Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+2026-12-30T00:27:12.6050833Z hint: 'development'. The just-created branch can be renamed via this command:
+2026-12-30T00:27:12.6055365Z hint:
+2026-12-30T00:27:12.6056496Z hint: 	git branch -m <name>
+2026-12-30T00:27:12.6057488Z hint:
+2026-12-30T00:27:12.6058986Z hint: Disable this message with "git config set advice.defaultBranchName false"
+2026-12-30T00:27:12.6061006Z Initialized empty Git repository in /home/runner/work/yanai-cloud/yanai-cloud/.git/
+2026-12-30T00:27:12.6086332Z [command]/usr/bin/git remote add origin https://github.com/nba88888/yanai-cloud
+2026-12-30T00:27:12.6112417Z ##[endgroup]
+2026-12-30T00:27:12.6124308Z ##[group]Disabling automatic garbage collection
+2026-12-30T00:27:12.6129529Z [command]/usr/bin/git config --local gc.auto 0
+2026-12-30T00:27:12.6146283Z ##[endgroup]
+2026-12-30T00:27:12.6150225Z ##[group]Setting up auth
+2026-12-30T00:27:12.6168796Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-30T00:27:12.6228457Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-30T00:27:12.6681719Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-30T00:27:12.6714938Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-30T00:27:12.6921760Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-30T00:27:12.6949871Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-30T00:27:12.7146778Z [command]/usr/bin/git config --local http.https://github.com/.extraheader AUTHORIZATION: basic ***
+2026-12-30T00:27:12.7187313Z ##[endgroup]
+2026-12-30T00:27:12.7189269Z ##[group]Fetching the repository
+2026-12-30T00:27:12.7197470Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +c99e35984e1a566ae57832e321d6c4fe257354d2:refs/remotes/origin/work/truthfulness-t1-impl
+2026-12-30T00:27:14.1858168Z From https://github.com/nba88888/yanai-cloud
+2026-12-30T00:27:14.1861531Z  * [new ref]         c99e35984e1a566ae57832e321d6c4fe257354d2 -> origin/work/truthfulness-t1-impl
+2026-12-30T00:27:14.1867519Z ##[endgroup]
+2026-12-30T00:27:14.1870086Z ##[group]Determining the checkout info
+2026-12-30T00:27:14.1872505Z ##[endgroup]
+2026-12-30T00:27:14.1874018Z [command]/usr/bin/git sparse-checkout disable
+2026-12-30T00:27:14.1923145Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+2026-12-30T00:27:14.1954409Z ##[group]Checking out the ref
+2026-12-30T00:27:14.1967092Z [command]/usr/bin/git checkout --progress --force -B work/truthfulness-t1-impl refs/remotes/origin/work/truthfulness-t1-impl
+2026-12-30T00:27:14.3081944Z Switched to a new branch 'work/truthfulness-t1-impl'
+2026-12-30T00:27:14.3085125Z branch 'work/truthfulness-t1-impl' set up to track 'origin/work/truthfulness-t1-impl'.
+2026-12-30T00:27:14.3092810Z ##[endgroup]
+2026-12-30T00:27:14.3129323Z [command]/usr/bin/git log -1 --format=%H
+2026-12-30T00:27:14.3150292Z c99e35984e1a566ae57832e321d6c4fe257354d2
+2026-12-30T00:27:14.3520407Z ##[group]Run actions/setup-node@v4
+2026-12-30T00:27:14.3522057Z with:
+2026-12-30T00:27:14.3523115Z   node-version: 22
+2026-12-30T00:27:14.3524274Z   cache: npm
+2026-12-30T00:27:14.3525552Z   cache-dependency-path: frontend/package-lock.json
+2026-12-30T00:27:14.3527193Z   always-auth: false
+2026-12-30T00:27:14.3528578Z   check-latest: false
+2026-12-30T00:27:14.3538525Z   token: ***
+2026-12-30T00:27:14.3539681Z ##[endgroup]
+2026-12-30T00:27:14.5037267Z (node:1993) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-30T00:27:14.5041008Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-30T00:27:14.5043573Z Found in cache @ /opt/hostedtoolcache/node/22.24.0/x64
+2026-12-30T00:27:14.5047724Z ##[group]Environment details
+2026-12-30T00:27:19.1099882Z node: v22.24.0
+2026-12-30T00:27:19.1100668Z npm: 10.9.9
+2026-12-30T00:27:19.1101955Z yarn: 1.22.22
+2026-12-30T00:27:19.1103042Z ##[endgroup]
+2026-12-30T00:27:19.1120373Z [command]/opt/hostedtoolcache/node/22.24.0/x64/bin/npm config get cache
+2026-12-30T00:27:19.3458168Z /home/runner/.npm
+2026-12-30T00:27:19.4418275Z Cache hit for: node-cache-Linux-x64-npm-3f2e2804cd1e0d670539ddb7e635145322b07795622fa0f371defc9b0f6f102b
+2026-12-30T00:27:19.4510511Z (node:1993) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-12-30T00:27:20.0846591Z Received 122264383 of 122264383 (100.0%), 203.1 MBs/sec
+2026-12-30T00:27:20.0847193Z Cache Size: ~117 MB (122264383 B)
+2026-12-30T00:27:20.0872755Z [command]/usr/bin/tar -xf /home/runner/work/_temp/595fd144-5f7a-4ef9-a849-8827230e6bd9/cache.tzst -P -C /home/runner/work/yanai-cloud/yanai-cloud --use-compress-program unzstd
+2026-12-30T00:27:20.2202445Z Cache restored successfully
+2026-12-30T00:27:20.2369329Z Cache restored from key: node-cache-Linux-x64-npm-3f2e2804cd1e0d670539ddb7e635145322b07795622fa0f371defc9b0f6f102b
+2026-12-30T00:27:20.2568678Z ##[group]Run npm ci --no-audit --no-fund
+2026-12-30T00:27:20.2569498Z [36;1mnpm ci --no-audit --no-fund[0m
+2026-12-30T00:27:20.2636913Z shell: /usr/bin/bash -e {0}
+2026-12-30T00:27:20.2637296Z ##[endgroup]
+2026-12-30T00:27:26.2785967Z 
+2026-12-30T00:27:26.2791879Z added 30 packages in 6s
+2026-12-30T00:27:26.3166583Z ##[group]Run npx tsc --noEmit 2>&1 | tee ../evidence/ci-frontend-tsc.log
+2026-12-30T00:27:26.3167177Z [36;1mnpx tsc --noEmit 2>&1 | tee ../evidence/ci-frontend-tsc.log[0m
+2026-12-30T00:27:26.3187833Z shell: /usr/bin/bash -e {0}
+2026-12-30T00:27:26.3188492Z ##[endgroup]
+2026-12-30T00:27:29.6620551Z ##[group]Run npx next build 2>&1 | tee ../evidence/ci-frontend-build.log
+2026-12-30T00:27:29.6621165Z [36;1mnpx next build 2>&1 | tee ../evidence/ci-frontend-build.log[0m
+2026-12-30T00:27:29.6640763Z shell: /usr/bin/bash -e {0}
+2026-12-30T00:27:29.6641205Z ##[endgroup]
+2026-12-30T00:27:30.2918495Z ⚠ No build cache found. Please configure build caching for faster rebuilds. Read more: https://nextjs.org/docs/messages/no-cache
+2026-12-30T00:27:30.3597651Z Attention: Next.js now collects completely anonymous telemetry regarding usage.
+2026-12-30T00:27:30.3598762Z This information is used to shape Next.js' roadmap and prioritize features.
+2026-12-30T00:27:30.3600125Z You can learn more, including how to opt-out if you'd not like to participate in this anonymous program, by visiting the following URL:
+2026-12-30T00:27:30.3601273Z https://nextjs.org/telemetry
+2026-12-30T00:27:30.3601649Z 
+2026-12-30T00:27:30.4229532Z   ▲ Next.js 14.2.21
+2026-12-30T00:27:30.4230006Z 
+2026-12-30T00:27:30.4557859Z    Creating an optimized production build ...
+2026-12-30T00:27:37.8764717Z  ✓ Compiled successfully
+2026-12-30T00:27:37.8770356Z    Linting and checking validity of types ...
+2026-12-30T00:27:41.1216015Z    Collecting page data ...
+2026-12-30T00:27:41.9084583Z    Generating static pages (0/4) ...
+2026-12-30T00:27:42.1397526Z    Generating static pages (1/4) 
+2026-12-30T00:27:42.1459532Z    Generating static pages (2/4) 
+2026-12-30T00:27:42.2200177Z    Generating static pages (3/4) 
+2026-12-30T00:27:42.2304027Z  ✓ Generating static pages (4/4)
+2026-12-30T00:27:42.3766638Z    Finalizing page optimization ...
+2026-12-30T00:27:42.3767447Z    Collecting build traces ...
+2026-12-30T00:27:46.1375463Z 
+2026-12-30T00:27:46.1461843Z Route (app)                              Size     First Load JS
+2026-12-30T00:27:46.1463180Z ┌ ○ /                                    29.1 kB         116 kB
+2026-12-30T00:27:46.1464612Z └ ○ /_not-found                          873 B            88 kB
+2026-12-30T00:27:46.1465514Z + First Load JS shared by all            87.1 kB
+2026-12-30T00:27:46.1466364Z   ├ chunks/117-ddcddc5acd3e6b60.js       31.6 kB
+2026-12-30T00:27:46.1467391Z   ├ chunks/fd9d1056-492374e25eee495c.js  53.6 kB
+2026-12-30T00:27:46.1468485Z   └ other shared chunks (total)          1.92 kB
+2026-12-30T00:27:46.1469036Z 
+2026-12-30T00:27:46.1469046Z 
+2026-12-30T00:27:46.1469606Z ○  (Static)  prerendered as static content
+2026-12-30T00:27:46.1470037Z 
+2026-12-30T00:27:46.1832878Z ##[group]Run actions/upload-artifact@v4
+2026-12-30T00:27:46.1833275Z with:
+2026-12-30T00:27:46.1833726Z   name: t1-frontend-logs
+2026-12-30T00:27:46.1834123Z   path: evidence/ci-frontend-*.log
+2026-12-30T00:27:46.1834536Z   if-no-files-found: warn
+2026-12-30T00:27:46.1834866Z   compression-level: 6
+2026-12-30T00:27:46.1835167Z   overwrite: false
+2026-12-30T00:27:46.1835579Z   include-hidden-files: false
+2026-12-30T00:27:46.1835912Z ##[endgroup]
+2026-12-30T00:27:46.3464212Z (node:2261) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-30T00:27:46.3465499Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-30T00:27:46.3559259Z With the provided path, there will be 2 files uploaded
+2026-12-30T00:27:46.3598906Z Artifact name is valid!
+2026-12-30T00:27:46.3599377Z Root directory input is valid!
+2026-12-30T00:27:46.5797241Z Beginning upload of artifact content to blob storage
+2026-12-30T00:27:46.5985149Z (node:2261) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-12-30T00:27:46.6641103Z Uploaded bytes 952
+2026-12-30T00:27:46.6835068Z Finished uploading artifact content to blob storage!
+2026-12-30T00:27:46.6836617Z SHA256 digest of uploaded artifact zip is a6d877452079608f4bafeddf264c0c82d40923000c2395b213dca6316e4ee277
+2026-12-30T00:27:46.6837878Z Finalizing artifact upload
+2026-12-30T00:27:46.9984005Z Artifact t1-frontend-logs.zip successfully finalized. Artifact ID 18196981954
+2026-12-30T00:27:46.9984982Z Artifact t1-frontend-logs has been successfully uploaded! Final size is 952 bytes. Artifact ID is 18196981954
+2026-12-30T00:27:46.9990512Z Artifact download URL: https://github.com/nba88888/yanai-cloud/actions/runs/52645817425/artifacts/18196981954
+2026-12-30T00:27:47.0167196Z Post job cleanup.
+2026-12-30T00:27:47.1379914Z (node:2275) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-30T00:27:47.1381353Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-30T00:27:47.1383250Z Cache hit occurred on the primary key node-cache-Linux-x64-npm-3f2e2804cd1e0d670539ddb7e635145322b07795622fa0f371defc9b0f6f102b, not saving cache.
+2026-12-30T00:27:47.1503708Z Post job cleanup.
+2026-12-30T00:27:47.2482309Z [command]/usr/bin/git version
+2026-12-30T00:27:47.2530438Z git version 2.56.1
+2026-12-30T00:27:47.2580565Z Temporarily overriding HOME='/home/runner/work/_temp/80f3e9d3-195d-427a-b70b-586a2fef08e5' before making global git config changes
+2026-12-30T00:27:47.2582132Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-30T00:27:47.2587136Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/yanai-cloud/yanai-cloud
+2026-12-30T00:27:47.2638762Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-30T00:27:47.2690814Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-30T00:27:47.2966907Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-30T00:27:47.3011905Z http.https://github.com/.extraheader
+2026-12-30T00:27:47.3019914Z [command]/usr/bin/git config --local --unset-all http.https://github.com/.extraheader
+2026-12-30T00:27:47.3060048Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-30T00:27:47.3274233Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-30T00:27:47.3305997Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-30T00:27:47.3709765Z Cleaning up orphan processes
+2026-12-30T00:27:47.4061003Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@v4, actions/setup-node@v4, actions/upload-artifact@v4. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/

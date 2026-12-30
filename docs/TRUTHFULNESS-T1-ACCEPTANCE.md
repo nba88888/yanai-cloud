@@ -222,6 +222,17 @@ evidence/t1-acceptance/api-transcript-3.txt：公共来源只读、PATCH public 
 evidence/t1-acceptance/ui-01..ui-09.png：Playwright 真实页面截图（登录、空态、非法链接错误、登记成功、重复链接错误、修复前停用、公共来源只读、修复后灰化停用）。
 evidence/ci-52642763105/：CI 原始日志（第 7/8/9/10 步 pytest 与 alembic 全量输出）。
 
+## 7.1 CI（GitHub Actions）真实结果
+
+分支 work/truthfulness-t1-impl，被测 SHA c99e35984e1a566ae57832e321d6c4fe257354d2。
+run 52645817425 → success；backend job 15/15 步骤 success，frontend job 10/10 步骤 success。
+CI 原始日志（已入库 evidence/ci-52645817425/）中的真实计数：
+- T1 单元：32 passed, 5 warnings in 5.38s
+- T1 API：13 passed, 5 warnings in 7.87s
+- 迁移：4 passed，并真实执行 alembic downgrade base / upgrade head / current
+- 后端完整回归：155 passed, 6 warnings in 64.16s
+- 前端：✓ Compiled successfully（tsc + next build）
+
 ## 8. 验收结论
 
 T1 代码与设计稿 v6 的 T1 范围一致（数据模型、接口面、归属校验、状态只读、过期单一入口、迁移可回滚），并有真实页面与真实 HTTP 双重证据；上一轮两个安全问题（跨用户 file_id）已修复且被真实越权调用验证；本轮发现的软删除展示问题已修复并由前后截图对照。
