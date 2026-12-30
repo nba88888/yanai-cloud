@@ -9,6 +9,7 @@ import {
 import KnowledgeBase from "@/components/KnowledgeBase";
 import MemoryCenter from "@/components/MemoryCenter";
 import DeviceCenter from "@/components/DeviceCenter";
+import SourcesPanel from "@/components/SourcesPanel";
 import {
   pickRestoreConversationId,
   readConversationIdFromSearch, readStoredConversationId, safeLocalStorage,
@@ -22,13 +23,14 @@ import {
 
 type AuthMode = "login" | "register";
 type SettingsTab = "theme" | "devices" | "password" | "models";
-type View = "chat" | "models" | "memory" | "kb" | "agents" | "windows" | "stats" | "settings";
+type View = "chat" | "models" | "memory" | "kb" | "sources" | "agents" | "windows" | "stats" | "settings";
 
 const NAV: { key: View; label: string; Icon: typeof MessageSquare }[] = [
   { key: "chat", label: "AI 对话", Icon: MessageSquare },
   { key: "models", label: "模型中心", Icon: Cpu },
   { key: "memory", label: "长期记忆", Icon: BrainCircuit },
   { key: "kb", label: "文件与知识库", Icon: FolderOpen },
+  { key: "sources", label: "来源登记", Icon: ShieldCheck },
   { key: "agents", label: "智能体中心", Icon: Bot },
   { key: "windows", label: "Windows 电脑助手", Icon: Monitor },
   { key: "stats", label: "使用统计", Icon: BarChart3 },
@@ -961,6 +963,16 @@ export default function Home() {
               onAuthError={handleAuthError}
               onToast={(text) => setNotice(text)}
               catalog={catalog}
+            />
+          )}
+
+          {view === "sources" && (
+            <SourcesPanel
+              open
+              inline
+              onClose={() => setView("chat")}
+              onAuthError={handleAuthError}
+              onToast={(text) => setNotice(text)}
             />
           )}
 

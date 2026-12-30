@@ -1,0 +1,753 @@
+﻿2026-12-30T00:07:09.5287447Z Current runner version: '2.338.2'
+2026-12-30T00:07:09.5309381Z ##[group]Runner Image Provisioner
+2026-12-30T00:07:09.5310014Z Hosted Compute Agent
+2026-12-30T00:07:09.5310481Z Version: 20261207.648
+2026-12-30T00:07:09.5310917Z Commit: 28fb6ac5947595b6550f32bd231881ac121b6eb5
+2026-12-30T00:07:09.5311422Z Build Date: 2026-12-07T12:11:09Z
+2026-12-30T00:07:09.5312147Z Worker ID: {791d776d-d19d-4cdf-9db5-9ff3d783c2c7}
+2026-12-30T00:07:09.5312851Z Region: centralus
+2026-12-30T00:07:09.5313745Z Cloud: Azure
+2026-12-30T00:07:09.5314162Z ##[endgroup]
+2026-12-30T00:07:09.5315224Z ##[group]Operating System
+2026-12-30T00:07:09.5315901Z Ubuntu
+2026-12-30T00:07:09.5316256Z 22.04.5
+2026-12-30T00:07:09.5316597Z LTS
+2026-12-30T00:07:09.5316993Z ##[endgroup]
+2026-12-30T00:07:09.5317374Z ##[group]Runner Image
+2026-12-30T00:07:09.5317793Z Image: ubuntu-22.04
+2026-12-30T00:07:09.5318188Z Version: 20261213.390.1
+2026-12-30T00:07:09.5319090Z Included Software: https://github.com/actions/runner-images/blob/ubuntu22/20261213.390/images/ubuntu/Ubuntu2204-Readme.md
+2026-12-30T00:07:09.5320112Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu22%2F20261213.390
+2026-12-30T00:07:09.5320802Z ##[endgroup]
+2026-12-30T00:07:09.5321646Z ##[group]GITHUB_TOKEN Permissions
+2026-12-30T00:07:09.5323428Z Contents: read
+2026-12-30T00:07:09.5323863Z Metadata: read
+2026-12-30T00:07:09.5324281Z Packages: read
+2026-12-30T00:07:09.5324693Z ##[endgroup]
+2026-12-30T00:07:09.5326616Z Secret source: Actions
+2026-12-30T00:07:09.5327277Z Cache mode: write
+2026-12-30T00:07:09.5327888Z Prepare workflow directory
+2026-12-30T00:07:09.5682391Z Prepare all required actions
+2026-12-30T00:07:09.5735292Z Getting action download info
+2026-12-30T00:07:09.9192873Z Download action repository 'actions/checkout@v4' (SHA:11d5960a326750d5838078e36cf38b85af677262)
+2026-12-30T00:07:10.0452907Z Download action repository 'actions/setup-python@v5' (SHA:a26af69be951a213d495a4c3e4e4022e16d87065)
+2026-12-30T00:07:10.1818412Z Download action repository 'actions/upload-artifact@v4' (SHA:ea165f8d65b6e75b540449e92b4886f43607fa02)
+2026-12-30T00:07:10.5265389Z Complete job name: backend T1 (unit / api / migration / full)
+2026-12-30T00:07:10.5660948Z ##[group]Checking docker version
+2026-12-30T00:07:10.5670653Z ##[command]/usr/bin/docker version --format '{{.Server.APIVersion}}'
+2026-12-30T00:07:10.9799141Z '1.48'
+2026-12-30T00:07:10.9804458Z Docker daemon API version: '1.48'
+2026-12-30T00:07:10.9805038Z ##[command]/usr/bin/docker version --format '{{.Client.APIVersion}}'
+2026-12-30T00:07:10.9920734Z '1.48'
+2026-12-30T00:07:10.9929257Z Docker client API version: '1.48'
+2026-12-30T00:07:10.9933975Z ##[endgroup]
+2026-12-30T00:07:10.9935997Z ##[group]Clean up resources from previous jobs
+2026-12-30T00:07:10.9940518Z ##[command]/usr/bin/docker ps --all --quiet --no-trunc --filter "label=fa3e24"
+2026-12-30T00:07:11.0044130Z ##[command]/usr/bin/docker network prune --force --filter "label=fa3e24"
+2026-12-30T00:07:11.0133334Z ##[endgroup]
+2026-12-30T00:07:11.0133699Z ##[group]Create local container network
+2026-12-30T00:07:11.0141484Z ##[command]/usr/bin/docker network create --label fa3e24 github_network_eb509138f3ec4664a8e61b82ad790006
+2026-12-30T00:07:11.0817783Z e5906d3500bddb37b106ac6cdeb507025473158c49070279299712cbb56e829d
+2026-12-30T00:07:11.0832508Z ##[endgroup]
+2026-12-30T00:07:11.0853033Z ##[group]Starting postgres service container
+2026-12-30T00:07:11.0869653Z ##[command]/usr/bin/docker pull postgres:14
+2026-12-30T00:07:11.6716231Z 14: Pulling from library/postgres
+2026-12-30T00:07:11.8407425Z 37fb86c2a767: Pulling fs layer
+2026-12-30T00:07:11.8408350Z e3f1858cb92e: Pulling fs layer
+2026-12-30T00:07:11.8409192Z 8fb810914793: Pulling fs layer
+2026-12-30T00:07:11.8409992Z 0364acb7b7f6: Pulling fs layer
+2026-12-30T00:07:11.8410755Z aa59ca706586: Pulling fs layer
+2026-12-30T00:07:11.8411524Z c18f3c4e97d4: Pulling fs layer
+2026-12-30T00:07:11.8412283Z 27d6f21260a0: Pulling fs layer
+2026-12-30T00:07:11.8413136Z 4abaab6950ec: Pulling fs layer
+2026-12-30T00:07:11.8414245Z d7b4ee5d27af: Pulling fs layer
+2026-12-30T00:07:11.8415355Z 78e374c1b166: Pulling fs layer
+2026-12-30T00:07:11.8416332Z 535b5dc7967d: Pulling fs layer
+2026-12-30T00:07:11.8417111Z 006111a7fa37: Pulling fs layer
+2026-12-30T00:07:11.8417906Z 7e8f499c3f88: Pulling fs layer
+2026-12-30T00:07:11.8418734Z ffe89d3fdd58: Pulling fs layer
+2026-12-30T00:07:11.8419500Z 27d6f21260a0: Waiting
+2026-12-30T00:07:11.8420155Z 4abaab6950ec: Waiting
+2026-12-30T00:07:11.8420815Z d7b4ee5d27af: Waiting
+2026-12-30T00:07:11.8421673Z 78e374c1b166: Waiting
+2026-12-30T00:07:11.8422592Z 535b5dc7967d: Waiting
+2026-12-30T00:07:11.8423457Z 0364acb7b7f6: Waiting
+2026-12-30T00:07:11.8424352Z 006111a7fa37: Waiting
+2026-12-30T00:07:11.8425256Z 7e8f499c3f88: Waiting
+2026-12-30T00:07:11.8426358Z ffe89d3fdd58: Waiting
+2026-12-30T00:07:11.8427289Z aa59ca706586: Waiting
+2026-12-30T00:07:11.8428207Z c18f3c4e97d4: Waiting
+2026-12-30T00:07:12.0046978Z e3f1858cb92e: Download complete
+2026-12-30T00:07:12.0622474Z 8fb810914793: Verifying Checksum
+2026-12-30T00:07:12.0624121Z 8fb810914793: Download complete
+2026-12-30T00:07:12.1106311Z 37fb86c2a767: Verifying Checksum
+2026-12-30T00:07:12.1106938Z 37fb86c2a767: Download complete
+2026-12-30T00:07:12.1906829Z 0364acb7b7f6: Verifying Checksum
+2026-12-30T00:07:12.1907323Z 0364acb7b7f6: Download complete
+2026-12-30T00:07:12.3043815Z aa59ca706586: Verifying Checksum
+2026-12-30T00:07:12.3052596Z aa59ca706586: Download complete
+2026-12-30T00:07:12.3297303Z c18f3c4e97d4: Verifying Checksum
+2026-12-30T00:07:12.3299293Z c18f3c4e97d4: Download complete
+2026-12-30T00:07:12.3435893Z 27d6f21260a0: Download complete
+2026-12-30T00:07:12.4565441Z 4abaab6950ec: Verifying Checksum
+2026-12-30T00:07:12.4566539Z 4abaab6950ec: Download complete
+2026-12-30T00:07:12.4850029Z 78e374c1b166: Verifying Checksum
+2026-12-30T00:07:12.4853160Z 78e374c1b166: Download complete
+2026-12-30T00:07:12.6035273Z 535b5dc7967d: Verifying Checksum
+2026-12-30T00:07:12.6036258Z 535b5dc7967d: Download complete
+2026-12-30T00:07:12.6364379Z 006111a7fa37: Download complete
+2026-12-30T00:07:12.7238027Z 7e8f499c3f88: Verifying Checksum
+2026-12-30T00:07:12.7238438Z 7e8f499c3f88: Download complete
+2026-12-30T00:07:12.7487111Z 37fb86c2a767: Pull complete
+2026-12-30T00:07:12.7932766Z ffe89d3fdd58: Verifying Checksum
+2026-12-30T00:07:12.9526384Z ffe89d3fdd58: Download complete
+2026-12-30T00:07:12.9526733Z d7b4ee5d27af: Verifying Checksum
+2026-12-30T00:07:12.9526922Z d7b4ee5d27af: Download complete
+2026-12-30T00:07:17.4889011Z e3f1858cb92e: Pull complete
+2026-12-30T00:07:17.6859165Z 8fb810914793: Pull complete
+2026-12-30T00:07:17.7272292Z 0364acb7b7f6: Pull complete
+2026-12-30T00:07:18.0283354Z aa59ca706586: Pull complete
+2026-12-30T00:07:18.0792429Z c18f3c4e97d4: Pull complete
+2026-12-30T00:07:18.0872270Z 27d6f21260a0: Pull complete
+2026-12-30T00:07:18.1006974Z 4abaab6950ec: Pull complete
+2026-12-30T00:07:21.4792400Z d7b4ee5d27af: Pull complete
+2026-12-30T00:07:21.4890474Z 78e374c1b166: Pull complete
+2026-12-30T00:07:21.4950030Z 535b5dc7967d: Pull complete
+2026-12-30T00:07:21.5006330Z 006111a7fa37: Pull complete
+2026-12-30T00:07:21.5069083Z 7e8f499c3f88: Pull complete
+2026-12-30T00:07:21.5135297Z ffe89d3fdd58: Pull complete
+2026-12-30T00:07:21.5166672Z Digest: sha256:c0e9c0e9bac7e4c1834b698217a03ee5c708de30d313c84a506972de0e24b059
+2026-12-30T00:07:21.5181859Z Status: Downloaded newer image for postgres:14
+2026-12-30T00:07:21.5191023Z docker.io/library/postgres:14
+2026-12-30T00:07:21.5241250Z ##[command]/usr/bin/docker create --name b48b5721e712402daed36ff234c00799_postgres14_41956e --label fa3e24 --network github_network_eb509138f3ec4664a8e61b82ad790006 --network-alias postgres -p 5432:5432 --health-cmd "pg_isready -U yanai -d yanai_test" --health-interval 5s --health-timeout 5s --health-retries 20 -e "POSTGRES_USER=yanai" -e "POSTGRES_PASSWORD=change_this_local_password" -e "POSTGRES_DB=yanai_test" -e GITHUB_ACTIONS=true -e CI=true postgres:14
+2026-12-30T00:07:21.5414829Z c99ab6891c7665918be7dcbbdebaf58248bc015963d0786f3974607ed30de752
+2026-12-30T00:07:21.5433326Z ##[command]/usr/bin/docker start c99ab6891c7665918be7dcbbdebaf58248bc015963d0786f3974607ed30de752
+2026-12-30T00:07:21.6690500Z c99ab6891c7665918be7dcbbdebaf58248bc015963d0786f3974607ed30de752
+2026-12-30T00:07:21.6706595Z ##[command]/usr/bin/docker ps --all --filter id=c99ab6891c7665918be7dcbbdebaf58248bc015963d0786f3974607ed30de752 --filter status=running --no-trunc --format "{{.ID}} {{.Status}}"
+2026-12-30T00:07:21.6814490Z c99ab6891c7665918be7dcbbdebaf58248bc015963d0786f3974607ed30de752 Up Less than a second (health: starting)
+2026-12-30T00:07:21.6834690Z ##[command]/usr/bin/docker port c99ab6891c7665918be7dcbbdebaf58248bc015963d0786f3974607ed30de752
+2026-12-30T00:07:21.6953190Z 5432/tcp -> 0.0.0.0:5432
+2026-12-30T00:07:21.6953708Z 5432/tcp -> [::]:5432
+2026-12-30T00:07:21.7000613Z ##[endgroup]
+2026-12-30T00:07:21.7010927Z ##[group]Waiting for all services to be ready
+2026-12-30T00:07:21.7026812Z ##[command]/usr/bin/docker inspect --format="{{if .Config.Healthcheck}}{{print .State.Health.Status}}{{end}}" c99ab6891c7665918be7dcbbdebaf58248bc015963d0786f3974607ed30de752
+2026-12-30T00:07:21.7140435Z starting
+2026-12-30T00:07:21.7173280Z postgres service is starting, waiting 2 seconds before checking again.
+2026-12-30T00:07:23.7174387Z ##[command]/usr/bin/docker inspect --format="{{if .Config.Healthcheck}}{{print .State.Health.Status}}{{end}}" c99ab6891c7665918be7dcbbdebaf58248bc015963d0786f3974607ed30de752
+2026-12-30T00:07:23.7280763Z starting
+2026-12-30T00:07:23.7288997Z postgres service is starting, waiting 3 seconds before checking again.
+2026-12-30T00:07:27.4682470Z ##[command]/usr/bin/docker inspect --format="{{if .Config.Healthcheck}}{{print .State.Health.Status}}{{end}}" c99ab6891c7665918be7dcbbdebaf58248bc015963d0786f3974607ed30de752
+2026-12-30T00:07:27.4784565Z healthy
+2026-12-30T00:07:27.4796042Z postgres service is healthy.
+2026-12-30T00:07:27.4796626Z ##[endgroup]
+2026-12-30T00:07:27.5070111Z ##[group]Run actions/checkout@v4
+2026-12-30T00:07:27.5070416Z with:
+2026-12-30T00:07:27.5070551Z   fetch-depth: 1
+2026-12-30T00:07:27.5070721Z   repository: nba88888/yanai-cloud
+2026-12-30T00:07:27.5072417Z   token: ***
+2026-12-30T00:07:27.5072555Z   ssh-strict: true
+2026-12-30T00:07:27.5072697Z   ssh-user: git
+2026-12-30T00:07:27.5072843Z   persist-credentials: true
+2026-12-30T00:07:27.5073002Z   clean: true
+2026-12-30T00:07:27.5073148Z   sparse-checkout-cone-mode: true
+2026-12-30T00:07:27.5073320Z   fetch-tags: false
+2026-12-30T00:07:27.5073459Z   show-progress: true
+2026-12-30T00:07:27.5073599Z   lfs: false
+2026-12-30T00:07:27.5073729Z   submodules: false
+2026-12-30T00:07:27.5073875Z   set-safe-directory: true
+2026-12-30T00:07:27.5074045Z   allow-unsafe-pr-checkout: false
+2026-12-30T00:07:27.5074293Z env:
+2026-12-30T00:07:27.5074671Z   DATABASE_URL: ***127.0.0.1:5432/yanai_test
+2026-12-30T00:07:27.5075040Z   TEST_DATABASE_URL: ***127.0.0.1:5432/yanai_test
+2026-12-30T00:07:27.5075326Z   SECRET_KEY: ci-secret-key-0123456789abcdef0123456789
+2026-12-30T00:07:27.5075751Z   ENVIRONMENT: development
+2026-12-30T00:07:27.5075909Z ##[endgroup]
+2026-12-30T00:07:27.5824855Z Syncing repository: nba88888/yanai-cloud
+2026-12-30T00:07:27.5826764Z ##[group]Getting Git version info
+2026-12-30T00:07:27.5827220Z Working directory is '/home/runner/work/yanai-cloud/yanai-cloud'
+2026-12-30T00:07:27.5827893Z [command]/usr/bin/git version
+2026-12-30T00:07:27.5863264Z git version 2.56.1
+2026-12-30T00:07:27.5878435Z ##[endgroup]
+2026-12-30T00:07:27.5890975Z Temporarily overriding HOME='/home/runner/work/_temp/48700860-d6ac-420a-bd29-4d7dcd875429' before making global git config changes
+2026-12-30T00:07:27.5891999Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-30T00:07:27.5896426Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/yanai-cloud/yanai-cloud
+2026-12-30T00:07:27.5925167Z Deleting the contents of '/home/runner/work/yanai-cloud/yanai-cloud'
+2026-12-30T00:07:27.5927901Z ##[group]Initializing the repository
+2026-12-30T00:07:27.5931005Z [command]/usr/bin/git init /home/runner/work/yanai-cloud/yanai-cloud
+2026-12-30T00:07:27.5986998Z hint: Using 'master' as the name for the initial branch. This default branch name
+2026-12-30T00:07:27.5987711Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+2026-12-30T00:07:27.5988332Z hint: to use in all of your new repositories, which will suppress this warning,
+2026-12-30T00:07:27.5988809Z hint: call:
+2026-12-30T00:07:27.5989065Z hint:
+2026-12-30T00:07:27.5989417Z hint: 	git config --global init.defaultBranch <name>
+2026-12-30T00:07:27.5989802Z hint:
+2026-12-30T00:07:27.5990161Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+2026-12-30T00:07:27.5990740Z hint: 'development'. The just-created branch can be renamed via this command:
+2026-12-30T00:07:27.5991197Z hint:
+2026-12-30T00:07:27.5991454Z hint: 	git branch -m <name>
+2026-12-30T00:07:27.5991763Z hint:
+2026-12-30T00:07:27.5992152Z hint: Disable this message with "git config set advice.defaultBranchName false"
+2026-12-30T00:07:27.5992793Z Initialized empty Git repository in /home/runner/work/yanai-cloud/yanai-cloud/.git/
+2026-12-30T00:07:27.6004991Z [command]/usr/bin/git remote add origin https://github.com/nba88888/yanai-cloud
+2026-12-30T00:07:27.6021897Z ##[endgroup]
+2026-12-30T00:07:27.6022541Z ##[group]Disabling automatic garbage collection
+2026-12-30T00:07:27.6025983Z [command]/usr/bin/git config --local gc.auto 0
+2026-12-30T00:07:27.6055366Z ##[endgroup]
+2026-12-30T00:07:27.6055912Z ##[group]Setting up auth
+2026-12-30T00:07:27.6061852Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-30T00:07:27.6082574Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-30T00:07:27.6294989Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-30T00:07:27.6320640Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-30T00:07:27.6492449Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-30T00:07:27.6517040Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-30T00:07:27.6645700Z [command]/usr/bin/git config --local http.https://github.com/.extraheader AUTHORIZATION: basic ***
+2026-12-30T00:07:27.6691062Z ##[endgroup]
+2026-12-30T00:07:27.6698158Z ##[group]Fetching the repository
+2026-12-30T00:07:27.6698879Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +391ad59bc1181b410e8c855a82dad0556fe1f5f7:refs/remotes/origin/work/truthfulness-t1-impl
+2026-12-30T00:07:28.7780612Z From https://github.com/nba88888/yanai-cloud
+2026-12-30T00:07:28.7781246Z  * [new ref]         391ad59bc1181b410e8c855a82dad0556fe1f5f7 -> origin/work/truthfulness-t1-impl
+2026-12-30T00:07:28.7785627Z ##[endgroup]
+2026-12-30T00:07:28.7785961Z ##[group]Determining the checkout info
+2026-12-30T00:07:28.7787842Z ##[endgroup]
+2026-12-30T00:07:28.7792097Z [command]/usr/bin/git sparse-checkout disable
+2026-12-30T00:07:28.7824584Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+2026-12-30T00:07:28.7846661Z ##[group]Checking out the ref
+2026-12-30T00:07:28.7856660Z [command]/usr/bin/git checkout --progress --force -B work/truthfulness-t1-impl refs/remotes/origin/work/truthfulness-t1-impl
+2026-12-30T00:07:28.8401549Z Switched to a new branch 'work/truthfulness-t1-impl'
+2026-12-30T00:07:28.8402248Z branch 'work/truthfulness-t1-impl' set up to track 'origin/work/truthfulness-t1-impl'.
+2026-12-30T00:07:28.8407482Z ##[endgroup]
+2026-12-30T00:07:28.8438009Z [command]/usr/bin/git log -1 --format=%H
+2026-12-30T00:07:28.8452068Z 391ad59bc1181b410e8c855a82dad0556fe1f5f7
+2026-12-30T00:07:28.8628612Z ##[group]Run actions/setup-python@v5
+2026-12-30T00:07:28.8628920Z with:
+2026-12-30T00:07:28.8629058Z   python-version: 3.12
+2026-12-30T00:07:28.8629212Z   check-latest: false
+2026-12-30T00:07:28.8630834Z   token: ***
+2026-12-30T00:07:28.8630978Z   update-environment: true
+2026-12-30T00:07:28.8631146Z   allow-prereleases: false
+2026-12-30T00:07:28.8631301Z   freethreaded: false
+2026-12-30T00:07:28.8631439Z env:
+2026-12-30T00:07:28.8631811Z   DATABASE_URL: ***127.0.0.1:5432/yanai_test
+2026-12-30T00:07:28.8632184Z   TEST_DATABASE_URL: ***127.0.0.1:5432/yanai_test
+2026-12-30T00:07:28.8632411Z   SECRET_KEY: ci-secret-key-0123456789abcdef0123456789
+2026-12-30T00:07:28.8632621Z   ENVIRONMENT: development
+2026-12-30T00:07:28.8632773Z ##[endgroup]
+2026-12-30T00:07:28.9575748Z ##[group]Installed versions
+2026-12-30T00:07:29.0127694Z (node:2395) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-30T00:07:29.0128319Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-30T00:07:29.0128629Z Successfully set up CPython (3.12.16)
+2026-12-30T00:07:29.0128995Z ##[endgroup]
+2026-12-30T00:07:29.0238859Z ##[group]Run echo "commit=$(git rev-parse HEAD)" | tee commit.txt
+2026-12-30T00:07:29.0239310Z [36;1mecho "commit=$(git rev-parse HEAD)" | tee commit.txt[0m
+2026-12-30T00:07:29.0239610Z [36;1mecho "short=$(git rev-parse --short HEAD)" >> commit.txt[0m
+2026-12-30T00:07:29.0239848Z [36;1mcat commit.txt[0m
+2026-12-30T00:07:29.0315450Z shell: /usr/bin/bash -e {0}
+2026-12-30T00:07:29.0316240Z env:
+2026-12-30T00:07:29.0316960Z   DATABASE_URL: ***127.0.0.1:5432/yanai_test
+2026-12-30T00:07:29.0317530Z   TEST_DATABASE_URL: ***127.0.0.1:5432/yanai_test
+2026-12-30T00:07:29.0317776Z   SECRET_KEY: ci-secret-key-0123456789abcdef0123456789
+2026-12-30T00:07:29.0317998Z   ENVIRONMENT: development
+2026-12-30T00:07:29.0318206Z   pythonLocation: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-30T00:07:29.0318500Z   PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib/pkgconfig
+2026-12-30T00:07:29.0318804Z   Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-30T00:07:29.0319096Z   Python2_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-30T00:07:29.0319353Z   Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-30T00:07:29.0319610Z   LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib
+2026-12-30T00:07:29.0319841Z ##[endgroup]
+2026-12-30T00:07:29.0412075Z commit=391ad59bc1181b410e8c855a82dad0556fe1f5f7
+2026-12-30T00:07:29.0433373Z commit=391ad59bc1181b410e8c855a82dad0556fe1f5f7
+2026-12-30T00:07:29.0433825Z short=391ad59
+2026-12-30T00:07:29.0470069Z ##[group]Run python -m pip install --upgrade pip
+2026-12-30T00:07:29.0470356Z [36;1mpython -m pip install --upgrade pip[0m
+2026-12-30T00:07:29.0470607Z [36;1mpip install -r requirements.txt -r requirements-dev.txt[0m
+2026-12-30T00:07:29.0487904Z shell: /usr/bin/bash -e {0}
+2026-12-30T00:07:29.0488071Z env:
+2026-12-30T00:07:29.0488528Z   DATABASE_URL: ***127.0.0.1:5432/yanai_test
+2026-12-30T00:07:29.0488920Z   TEST_DATABASE_URL: ***127.0.0.1:5432/yanai_test
+2026-12-30T00:07:29.0489230Z   SECRET_KEY: ci-secret-key-0123456789abcdef0123456789
+2026-12-30T00:07:29.0489447Z   ENVIRONMENT: development
+2026-12-30T00:07:29.0489650Z   pythonLocation: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-30T00:07:29.0489933Z   PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib/pkgconfig
+2026-12-30T00:07:29.0490214Z   Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-30T00:07:29.0490466Z   Python2_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-30T00:07:29.0490751Z   Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-30T00:07:29.0491011Z   LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib
+2026-12-30T00:07:29.0491231Z ##[endgroup]
+2026-12-30T00:07:32.2921532Z Requirement already satisfied: pip in /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages (26.3.1)
+2026-12-30T00:07:33.4985964Z Collecting fastapi==0.115.6 (from -r requirements.txt (line 1))
+2026-12-30T00:07:33.5606361Z   Downloading fastapi-0.115.6-py3-none-any.whl.metadata (27 kB)
+2026-12-30T00:07:33.6006823Z Collecting uvicorn==0.34.0 (from uvicorn[standard]==0.34.0->-r requirements.txt (line 2))
+2026-12-30T00:07:33.6141568Z   Downloading uvicorn-0.34.0-py3-none-any.whl.metadata (6.5 kB)
+2026-12-30T00:07:33.6384373Z Collecting pydantic-settings==2.7.1 (from -r requirements.txt (line 3))
+2026-12-30T00:07:33.6514112Z   Downloading pydantic_settings-2.7.1-py3-none-any.whl.metadata (3.5 kB)
+2026-12-30T00:07:33.9323820Z Collecting sqlalchemy==2.0.36 (from -r requirements.txt (line 4))
+2026-12-30T00:07:33.9456077Z   Downloading SQLAlchemy-2.0.36-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl.metadata (9.7 kB)
+2026-12-30T00:07:33.9734149Z Collecting psycopg==3.2.3 (from psycopg[binary]==3.2.3->-r requirements.txt (line 5))
+2026-12-30T00:07:33.9863154Z   Downloading psycopg-3.2.3-py3-none-any.whl.metadata (4.3 kB)
+2026-12-30T00:07:34.0147055Z Collecting alembic==1.14.0 (from -r requirements.txt (line 6))
+2026-12-30T00:07:34.0274346Z   Downloading alembic-1.14.0-py3-none-any.whl.metadata (7.4 kB)
+2026-12-30T00:07:34.0525837Z Collecting pyjwt==2.10.1 (from -r requirements.txt (line 7))
+2026-12-30T00:07:34.0657501Z   Downloading PyJWT-2.10.1-py3-none-any.whl.metadata (4.0 kB)
+2026-12-30T00:07:34.1075755Z Collecting bcrypt==5.1.0 (from -r requirements.txt (line 8))
+2026-12-30T00:07:34.1203771Z   Downloading bcrypt-5.1.0-cp39-abi3-manylinux_2_34_x86_64.whl.metadata (6.2 kB)
+2026-12-30T00:07:34.1426315Z Collecting email-validator==2.2.0 (from -r requirements.txt (line 9))
+2026-12-30T00:07:34.1552963Z   Downloading email_validator-2.2.0-py3-none-any.whl.metadata (25 kB)
+2026-12-30T00:07:34.1819460Z Collecting python-multipart==0.0.37 (from -r requirements.txt (line 11))
+2026-12-30T00:07:34.1946584Z   Downloading python_multipart-0.0.37-py3-none-any.whl.metadata (6.5 kB)
+2026-12-30T00:07:34.2237260Z Collecting pypdf==7.4.2 (from -r requirements.txt (line 12))
+2026-12-30T00:07:34.2365862Z   Downloading pypdf-7.4.2-py3-none-any.whl.metadata (7.6 kB)
+2026-12-30T00:07:34.2822209Z Collecting python-docx==1.2.0 (from -r requirements.txt (line 13))
+2026-12-30T00:07:34.2950761Z   Downloading python_docx-1.2.0-py3-none-any.whl.metadata (2.0 kB)
+2026-12-30T00:07:34.3202110Z Collecting openpyxl==3.1.5 (from -r requirements.txt (line 14))
+2026-12-30T00:07:34.3330438Z   Downloading openpyxl-3.1.5-py2.py3-none-any.whl.metadata (2.5 kB)
+2026-12-30T00:07:34.3642462Z Collecting pytest==8.3.4 (from -r requirements-dev.txt (line 2))
+2026-12-30T00:07:34.3771045Z   Downloading pytest-8.3.4-py3-none-any.whl.metadata (7.5 kB)
+2026-12-30T00:07:34.4025069Z Collecting httpx==0.28.1 (from -r requirements-dev.txt (line 3))
+2026-12-30T00:07:34.4157609Z   Downloading httpx-0.28.1-py3-none-any.whl.metadata (7.1 kB)
+2026-12-30T00:07:34.4474009Z Collecting starlette<0.42.0,>=0.40.0 (from fastapi==0.115.6->-r requirements.txt (line 1))
+2026-12-30T00:07:34.4601162Z   Downloading starlette-0.41.3-py3-none-any.whl.metadata (6.0 kB)
+2026-12-30T00:07:34.5520157Z Collecting pydantic!=1.8,!=1.8.1,!=2.0.0,!=2.0.1,!=2.1.0,<3.0.0,>=1.7.4 (from fastapi==0.115.6->-r requirements.txt (line 1))
+2026-12-30T00:07:34.5651230Z   Downloading pydantic-2.14.4-py3-none-any.whl.metadata (143 kB)
+2026-12-30T00:07:34.6118021Z Collecting typing-extensions>=4.8.0 (from fastapi==0.115.6->-r requirements.txt (line 1))
+2026-12-30T00:07:34.6246432Z   Downloading typing_extensions-4.16.0-py3-none-any.whl.metadata (3.3 kB)
+2026-12-30T00:07:34.6510027Z Collecting click>=7.0 (from uvicorn==0.34.0->uvicorn[standard]==0.34.0->-r requirements.txt (line 2))
+2026-12-30T00:07:34.6641577Z   Downloading click-8.5.1-py3-none-any.whl.metadata (2.6 kB)
+2026-12-30T00:07:34.6856136Z Collecting h11>=0.8 (from uvicorn==0.34.0->uvicorn[standard]==0.34.0->-r requirements.txt (line 2))
+2026-12-30T00:07:34.6983525Z   Downloading h11-0.16.0-py3-none-any.whl.metadata (8.3 kB)
+2026-12-30T00:07:34.7255220Z Collecting python-dotenv>=0.21.0 (from pydantic-settings==2.7.1->-r requirements.txt (line 3))
+2026-12-30T00:07:34.7382764Z   Downloading python_dotenv-1.2.5-py3-none-any.whl.metadata (33 kB)
+2026-12-30T00:07:34.8954711Z Collecting greenlet!=0.4.17 (from sqlalchemy==2.0.36->-r requirements.txt (line 4))
+2026-12-30T00:07:34.9087457Z   Downloading greenlet-3.5.6-cp312-cp312-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl.metadata (3.8 kB)
+2026-12-30T00:07:34.9365176Z Collecting Mako (from alembic==1.14.0->-r requirements.txt (line 6))
+2026-12-30T00:07:34.9493249Z   Downloading mako-1.4.3-py3-none-any.whl.metadata (2.9 kB)
+2026-12-30T00:07:34.9746857Z Collecting dnspython>=2.0.0 (from email-validator==2.2.0->-r requirements.txt (line 9))
+2026-12-30T00:07:34.9877444Z   Downloading dnspython-2.9.2-py3-none-any.whl.metadata (5.8 kB)
+2026-12-30T00:07:35.0153246Z Collecting idna>=2.0.0 (from email-validator==2.2.0->-r requirements.txt (line 9))
+2026-12-30T00:07:35.0280741Z   Downloading idna-3.22-py3-none-any.whl.metadata (7.2 kB)
+2026-12-30T00:07:35.2291523Z Collecting lxml>=3.1.0 (from python-docx==1.2.0->-r requirements.txt (line 13))
+2026-12-30T00:07:35.2426357Z   Downloading lxml-6.2.1-cp312-cp312-manylinux_2_26_x86_64.manylinux_2_28_x86_64.whl.metadata (4.6 kB)
+2026-12-30T00:07:35.2655201Z Collecting et-xmlfile (from openpyxl==3.1.5->-r requirements.txt (line 14))
+2026-12-30T00:07:35.2784422Z   Downloading et_xmlfile-2.0.0-py3-none-any.whl.metadata (2.7 kB)
+2026-12-30T00:07:35.3000986Z Collecting iniconfig (from pytest==8.3.4->-r requirements-dev.txt (line 2))
+2026-12-30T00:07:35.3128421Z   Downloading iniconfig-2.3.1-py3-none-any.whl.metadata (2.8 kB)
+2026-12-30T00:07:35.3379867Z Collecting packaging (from pytest==8.3.4->-r requirements-dev.txt (line 2))
+2026-12-30T00:07:35.3507560Z   Downloading packaging-26.4-py3-none-any.whl.metadata (3.5 kB)
+2026-12-30T00:07:35.3733010Z Collecting pluggy<2,>=1.5 (from pytest==8.3.4->-r requirements-dev.txt (line 2))
+2026-12-30T00:07:35.3864747Z   Downloading pluggy-1.7.0-py3-none-any.whl.metadata (5.0 kB)
+2026-12-30T00:07:35.4171367Z Collecting anyio (from httpx==0.28.1->-r requirements-dev.txt (line 3))
+2026-12-30T00:07:35.4304746Z   Downloading anyio-4.17.0-py3-none-any.whl.metadata (4.2 kB)
+2026-12-30T00:07:35.4609465Z Collecting certifi (from httpx==0.28.1->-r requirements-dev.txt (line 3))
+2026-12-30T00:07:35.4736654Z   Downloading certifi-2026.11.20-py3-none-any.whl.metadata (2.5 kB)
+2026-12-30T00:07:35.5270777Z Collecting httpcore==1.* (from httpx==0.28.1->-r requirements-dev.txt (line 3))
+2026-12-30T00:07:35.5399062Z   Downloading httpcore-1.0.9-py3-none-any.whl.metadata (21 kB)
+2026-12-30T00:07:35.6789875Z Collecting psycopg-binary==3.2.3 (from psycopg[binary]==3.2.3->-r requirements.txt (line 5))
+2026-12-30T00:07:35.6922192Z   Downloading psycopg_binary-3.2.3-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl.metadata (2.8 kB)
+2026-12-30T00:07:35.8096211Z Collecting httptools>=0.6.3 (from uvicorn[standard]==0.34.0->-r requirements.txt (line 2))
+2026-12-30T00:07:35.8229076Z   Downloading httptools-0.9.0-cp312-cp312-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl.metadata (3.5 kB)
+2026-12-30T00:07:35.8756613Z Collecting pyyaml>=5.1 (from uvicorn[standard]==0.34.0->-r requirements.txt (line 2))
+2026-12-30T00:07:35.8894577Z   Downloading pyyaml-6.0.5-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl.metadata (2.3 kB)
+2026-12-30T00:07:35.9567831Z Collecting uvloop!=0.15.0,!=0.15.1,>=0.14.0 (from uvicorn[standard]==0.34.0->-r requirements.txt (line 2))
+2026-12-30T00:07:35.9697542Z   Downloading uvloop-0.24.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl.metadata (4.9 kB)
+2026-12-30T00:07:36.0398381Z Collecting watchfiles>=0.13 (from uvicorn[standard]==0.34.0->-r requirements.txt (line 2))
+2026-12-30T00:07:36.0525708Z   Downloading watchfiles-1.3.0-cp310-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl.metadata (4.9 kB)
+2026-12-30T00:07:36.1598259Z Collecting websockets>=10.4 (from uvicorn[standard]==0.34.0->-r requirements.txt (line 2))
+2026-12-30T00:07:36.1730765Z   Downloading websockets-17.4-cp312-cp312-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl.metadata (6.3 kB)
+2026-12-30T00:07:36.1995921Z Collecting annotated-types>=0.6.0 (from pydantic!=1.8,!=1.8.1,!=2.0.0,!=2.0.1,!=2.1.0,<3.0.0,>=1.7.4->fastapi==0.115.6->-r requirements.txt (line 1))
+2026-12-30T00:07:36.2123177Z   Downloading annotated_types-0.9.0-py3-none-any.whl.metadata (15 kB)
+2026-12-30T00:07:36.8029038Z Collecting pydantic-core==2.50.5 (from pydantic!=1.8,!=1.8.1,!=2.0.0,!=2.0.1,!=2.1.0,<3.0.0,>=1.7.4->fastapi==0.115.6->-r requirements.txt (line 1))
+2026-12-30T00:07:36.8160906Z   Downloading pydantic_core-2.50.5-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl.metadata (6.6 kB)
+2026-12-30T00:07:36.8387923Z Collecting typing-inspection>=0.4.4 (from pydantic!=1.8,!=1.8.1,!=2.0.0,!=2.0.1,!=2.1.0,<3.0.0,>=1.7.4->fastapi==0.115.6->-r requirements.txt (line 1))
+2026-12-30T00:07:36.8517465Z   Downloading typing_inspection-0.4.5-py3-none-any.whl.metadata (2.6 kB)
+2026-12-30T00:07:36.9170821Z Collecting MarkupSafe>=2.0 (from Mako->alembic==1.14.0->-r requirements.txt (line 6))
+2026-12-30T00:07:36.9302817Z   Downloading markupsafe-3.0.4-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl.metadata (2.7 kB)
+2026-12-30T00:07:36.9465397Z Downloading fastapi-0.115.6-py3-none-any.whl (94 kB)
+2026-12-30T00:07:36.9622575Z Downloading uvicorn-0.34.0-py3-none-any.whl (62 kB)
+2026-12-30T00:07:36.9769339Z Downloading pydantic_settings-2.7.1-py3-none-any.whl (29 kB)
+2026-12-30T00:07:36.9910398Z Downloading SQLAlchemy-2.0.36-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl (3.2 MB)
+2026-12-30T00:07:37.0493663Z    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 3.2/3.2 MB 70.7 MB/s  0:00:00
+2026-12-30T00:07:37.0622752Z Downloading psycopg-3.2.3-py3-none-any.whl (197 kB)
+2026-12-30T00:07:37.0770043Z Downloading alembic-1.14.0-py3-none-any.whl (233 kB)
+2026-12-30T00:07:37.0914753Z Downloading PyJWT-2.10.1-py3-none-any.whl (22 kB)
+2026-12-30T00:07:37.1059229Z Downloading bcrypt-5.1.0-cp39-abi3-manylinux_2_34_x86_64.whl (265 kB)
+2026-12-30T00:07:37.1207476Z Downloading email_validator-2.2.0-py3-none-any.whl (33 kB)
+2026-12-30T00:07:37.1348935Z Downloading python_multipart-0.0.37-py3-none-any.whl (33 kB)
+2026-12-30T00:07:37.1492958Z Downloading pypdf-7.4.2-py3-none-any.whl (441 kB)
+2026-12-30T00:07:37.1652356Z Downloading python_docx-1.2.0-py3-none-any.whl (252 kB)
+2026-12-30T00:07:37.1810925Z Downloading openpyxl-3.1.5-py2.py3-none-any.whl (250 kB)
+2026-12-30T00:07:37.1961171Z Downloading pytest-8.3.4-py3-none-any.whl (343 kB)
+2026-12-30T00:07:37.2112150Z Downloading httpx-0.28.1-py3-none-any.whl (73 kB)
+2026-12-30T00:07:37.2270241Z Downloading psycopg_binary-3.2.3-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl (4.2 MB)
+2026-12-30T00:07:37.2590539Z    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 4.2/4.2 MB 135.4 MB/s  0:00:00
+2026-12-30T00:07:37.2723265Z Downloading httpcore-1.0.9-py3-none-any.whl (78 kB)
+2026-12-30T00:07:37.2869137Z Downloading pluggy-1.7.0-py3-none-any.whl (27 kB)
+2026-12-30T00:07:37.3012541Z Downloading pydantic-2.14.4-py3-none-any.whl (494 kB)
+2026-12-30T00:07:37.3164518Z Downloading pydantic_core-2.50.5-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl (2.3 MB)
+2026-12-30T00:07:37.3284563Z    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 2.3/2.3 MB 197.4 MB/s  0:00:00
+2026-12-30T00:07:37.3413721Z Downloading starlette-0.41.3-py3-none-any.whl (73 kB)
+2026-12-30T00:07:37.3557510Z Downloading anyio-4.17.0-py3-none-any.whl (134 kB)
+2026-12-30T00:07:37.3699732Z Downloading annotated_types-0.9.0-py3-none-any.whl (13 kB)
+2026-12-30T00:07:37.3844349Z Downloading click-8.5.1-py3-none-any.whl (126 kB)
+2026-12-30T00:07:37.3988126Z Downloading dnspython-2.9.2-py3-none-any.whl (360 kB)
+2026-12-30T00:07:37.4135815Z Downloading greenlet-3.5.6-cp312-cp312-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl (621 kB)
+2026-12-30T00:07:37.4177218Z    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 621.4/621.4 kB 157.2 MB/s  0:00:00
+2026-12-30T00:07:37.4311499Z Downloading h11-0.16.0-py3-none-any.whl (37 kB)
+2026-12-30T00:07:37.4452382Z Downloading httptools-0.9.0-cp312-cp312-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl (552 kB)
+2026-12-30T00:07:37.4495106Z    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 552.8/552.8 kB 128.5 MB/s  0:00:00
+2026-12-30T00:07:37.4622114Z Downloading idna-3.22-py3-none-any.whl (70 kB)
+2026-12-30T00:07:37.4763048Z Downloading lxml-6.2.1-cp312-cp312-manylinux_2_26_x86_64.manylinux_2_28_x86_64.whl (5.3 MB)
+2026-12-30T00:07:37.5092147Z    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 5.3/5.3 MB 160.7 MB/s  0:00:00
+2026-12-30T00:07:37.5221030Z Downloading python_dotenv-1.2.5-py3-none-any.whl (25 kB)
+2026-12-30T00:07:37.5360937Z Downloading pyyaml-6.0.5-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl (848 kB)
+2026-12-30T00:07:37.5406474Z    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 848.8/848.8 kB 211.0 MB/s  0:00:00
+2026-12-30T00:07:37.5538160Z Downloading typing_extensions-4.16.0-py3-none-any.whl (45 kB)
+2026-12-30T00:07:37.5678789Z Downloading typing_inspection-0.4.5-py3-none-any.whl (14 kB)
+2026-12-30T00:07:37.5822516Z Downloading uvloop-0.24.0-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl (4.5 MB)
+2026-12-30T00:07:37.6189943Z    ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 4.5/4.5 MB 123.1 MB/s  0:00:00
+2026-12-30T00:07:37.6434160Z Downloading watchfiles-1.3.0-cp310-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl (458 kB)
+2026-12-30T00:07:37.6583469Z Downloading websockets-17.4-cp312-cp312-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl (226 kB)
+2026-12-30T00:07:37.6729563Z Downloading certifi-2026.11.20-py3-none-any.whl (127 kB)
+2026-12-30T00:07:37.6871353Z Downloading et_xmlfile-2.0.0-py3-none-any.whl (18 kB)
+2026-12-30T00:07:37.7012190Z Downloading iniconfig-2.3.1-py3-none-any.whl (7.6 kB)
+2026-12-30T00:07:37.7151641Z Downloading mako-1.4.3-py3-none-any.whl (80 kB)
+2026-12-30T00:07:37.7294539Z Downloading markupsafe-3.0.4-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl (22 kB)
+2026-12-30T00:07:37.7433744Z Downloading packaging-26.4-py3-none-any.whl (140 kB)
+2026-12-30T00:07:37.9177543Z Installing collected packages: websockets, uvloop, typing-extensions, pyyaml, python-multipart, python-dotenv, pypdf, pyjwt, psycopg-binary, pluggy, packaging, MarkupSafe, lxml, iniconfig, idna, httptools, h11, greenlet, et-xmlfile, dnspython, click, certifi, bcrypt, annotated-types, uvicorn, typing-inspection, sqlalchemy, python-docx, pytest, pydantic-core, psycopg, openpyxl, Mako, httpcore, email-validator, anyio, watchfiles, starlette, pydantic, httpx, alembic, pydantic-settings, fastapi
+2026-12-30T00:07:41.4396847Z 
+2026-12-30T00:07:41.4429276Z Successfully installed Mako-1.4.3 MarkupSafe-3.0.4 alembic-1.14.0 annotated-types-0.9.0 anyio-4.17.0 bcrypt-5.1.0 certifi-2026.11.20 click-8.5.1 dnspython-2.9.2 email-validator-2.2.0 et-xmlfile-2.0.0 fastapi-0.115.6 greenlet-3.5.6 h11-0.16.0 httpcore-1.0.9 httptools-0.9.0 httpx-0.28.1 idna-3.22 iniconfig-2.3.1 lxml-6.2.1 openpyxl-3.1.5 packaging-26.4 pluggy-1.7.0 psycopg-3.2.3 psycopg-binary-3.2.3 pydantic-2.14.4 pydantic-core-2.50.5 pydantic-settings-2.7.1 pyjwt-2.10.1 pypdf-7.4.2 pytest-8.3.4 python-docx-1.2.0 python-dotenv-1.2.5 python-multipart-0.0.37 pyyaml-6.0.5 sqlalchemy-2.0.36 starlette-0.41.3 typing-extensions-4.16.0 typing-inspection-0.4.5 uvicorn-0.34.0 uvloop-0.24.0 watchfiles-1.3.0 websockets-17.4
+2026-12-30T00:07:41.5823956Z ##[group]Run python -m pytest tests/test_phase9_truthfulness_unit.py -q 2>&1 | tee ../evidence/ci-t1-unit.log
+2026-12-30T00:07:41.5824488Z [36;1mpython -m pytest tests/test_phase9_truthfulness_unit.py -q 2>&1 | tee ../evidence/ci-t1-unit.log[0m
+2026-12-30T00:07:41.5824825Z [36;1mtest ${PIPESTATUS[0]} -eq 0[0m
+2026-12-30T00:07:41.5842538Z shell: /usr/bin/bash -e {0}
+2026-12-30T00:07:41.5842712Z env:
+2026-12-30T00:07:41.5843283Z   DATABASE_URL: ***127.0.0.1:5432/yanai_test
+2026-12-30T00:07:41.5843683Z   TEST_DATABASE_URL: ***127.0.0.1:5432/yanai_test
+2026-12-30T00:07:41.5844041Z   SECRET_KEY: ci-secret-key-0123456789abcdef0123456789
+2026-12-30T00:07:41.5844256Z   ENVIRONMENT: development
+2026-12-30T00:07:41.5844463Z   pythonLocation: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-30T00:07:41.5844749Z   PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib/pkgconfig
+2026-12-30T00:07:41.5845034Z   Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-30T00:07:41.5845328Z   Python2_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-30T00:07:41.5845682Z   Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-30T00:07:41.5845937Z   LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib
+2026-12-30T00:07:41.5846151Z ##[endgroup]
+2026-12-30T00:07:46.6775684Z ................................                                         [100%]
+2026-12-30T00:07:46.6776153Z =============================== warnings summary ===============================
+2026-12-30T00:07:46.6776764Z ../../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+2026-12-30T00:07:46.6778062Z   /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+2026-12-30T00:07:46.6779213Z     _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+2026-12-30T00:07:46.6779665Z 
+2026-12-30T00:07:46.6780061Z tests/test_phase9_truthfulness_unit.py::test_src_03_same_owner_same_url_conflict
+2026-12-30T00:07:46.6780566Z   /home/runner/work/yanai-cloud/yanai-cloud/backend/app/main.py:58: DeprecationWarning: 
+2026-12-30T00:07:46.6780917Z           on_event is deprecated, use lifespan event handlers instead.
+2026-12-30T00:07:46.6781152Z   
+2026-12-30T00:07:46.6781313Z           Read more about it in the
+2026-12-30T00:07:46.6781623Z           [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).
+2026-12-30T00:07:46.6781916Z           
+2026-12-30T00:07:46.6782060Z     @app.on_event("startup")
+2026-12-30T00:07:46.6782186Z 
+2026-12-30T00:07:46.6782346Z tests/test_phase9_truthfulness_unit.py::test_src_03_same_owner_same_url_conflict
+2026-12-30T00:07:46.6782891Z tests/test_phase9_truthfulness_unit.py::test_src_03_same_owner_same_url_conflict
+2026-12-30T00:07:46.6783607Z   /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/fastapi/applications.py:4495: DeprecationWarning: 
+2026-12-30T00:07:46.6784019Z           on_event is deprecated, use lifespan event handlers instead.
+2026-12-30T00:07:46.6784239Z   
+2026-12-30T00:07:46.6784367Z           Read more about it in the
+2026-12-30T00:07:46.6784643Z           [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).
+2026-12-30T00:07:46.6784912Z           
+2026-12-30T00:07:46.6785061Z     return self.router.on_event(event_type)
+2026-12-30T00:07:46.6785194Z 
+2026-12-30T00:07:46.6785341Z tests/test_phase9_truthfulness_unit.py::test_src_03_same_owner_same_url_conflict
+2026-12-30T00:07:46.6785867Z   /home/runner/work/yanai-cloud/yanai-cloud/backend/app/main.py:66: DeprecationWarning: 
+2026-12-30T00:07:46.6786198Z           on_event is deprecated, use lifespan event handlers instead.
+2026-12-30T00:07:46.6786415Z   
+2026-12-30T00:07:46.6786541Z           Read more about it in the
+2026-12-30T00:07:46.6787065Z           [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).
+2026-12-30T00:07:46.6787333Z           
+2026-12-30T00:07:46.6787470Z     @app.on_event("startup")
+2026-12-30T00:07:46.6787579Z 
+2026-12-30T00:07:46.6787717Z -- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+2026-12-30T00:07:46.6787980Z 32 passed, 5 warnings in 3.88s
+2026-12-30T00:07:46.9626562Z ##[group]Run python -m pytest tests/test_phase9_truthfulness_api.py -q 2>&1 | tee ../evidence/ci-t1-api.log
+2026-12-30T00:07:46.9627400Z [36;1mpython -m pytest tests/test_phase9_truthfulness_api.py -q 2>&1 | tee ../evidence/ci-t1-api.log[0m
+2026-12-30T00:07:46.9628095Z [36;1mtest ${PIPESTATUS[0]} -eq 0[0m
+2026-12-30T00:07:46.9651320Z shell: /usr/bin/bash -e {0}
+2026-12-30T00:07:46.9651591Z env:
+2026-12-30T00:07:46.9652274Z   DATABASE_URL: ***127.0.0.1:5432/yanai_test
+2026-12-30T00:07:46.9652867Z   TEST_DATABASE_URL: ***127.0.0.1:5432/yanai_test
+2026-12-30T00:07:46.9653244Z   SECRET_KEY: ci-secret-key-0123456789abcdef0123456789
+2026-12-30T00:07:46.9653599Z   ENVIRONMENT: development
+2026-12-30T00:07:46.9653935Z   pythonLocation: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-30T00:07:46.9654401Z   PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib/pkgconfig
+2026-12-30T00:07:46.9654852Z   Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-30T00:07:46.9655316Z   Python2_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-30T00:07:46.9655913Z   Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-30T00:07:46.9656347Z   LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib
+2026-12-30T00:07:46.9656710Z ##[endgroup]
+2026-12-30T00:07:53.5304215Z .............                                                            [100%]
+2026-12-30T00:07:53.5304722Z =============================== warnings summary ===============================
+2026-12-30T00:07:53.5305339Z ../../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+2026-12-30T00:07:53.5306368Z   /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+2026-12-30T00:07:53.5307072Z     _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+2026-12-30T00:07:53.5307368Z 
+2026-12-30T00:07:53.5307581Z tests/test_phase9_truthfulness_api.py::test_sources_create_defaults_registered
+2026-12-30T00:07:53.5307965Z   /home/runner/work/yanai-cloud/yanai-cloud/backend/app/main.py:58: DeprecationWarning: 
+2026-12-30T00:07:53.5308312Z           on_event is deprecated, use lifespan event handlers instead.
+2026-12-30T00:07:53.5308550Z   
+2026-12-30T00:07:53.5308706Z           Read more about it in the
+2026-12-30T00:07:53.5309016Z           [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).
+2026-12-30T00:07:53.5309296Z           
+2026-12-30T00:07:53.5309442Z     @app.on_event("startup")
+2026-12-30T00:07:53.5309551Z 
+2026-12-30T00:07:53.5309707Z tests/test_phase9_truthfulness_api.py::test_sources_create_defaults_registered
+2026-12-30T00:07:53.5310055Z tests/test_phase9_truthfulness_api.py::test_sources_create_defaults_registered
+2026-12-30T00:07:53.5310503Z   /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/fastapi/applications.py:4495: DeprecationWarning: 
+2026-12-30T00:07:53.5310914Z           on_event is deprecated, use lifespan event handlers instead.
+2026-12-30T00:07:53.5311133Z   
+2026-12-30T00:07:53.5311263Z           Read more about it in the
+2026-12-30T00:07:53.5311538Z           [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).
+2026-12-30T00:07:53.5311816Z           
+2026-12-30T00:07:53.5311963Z     return self.router.on_event(event_type)
+2026-12-30T00:07:53.5312094Z 
+2026-12-30T00:07:53.5312239Z tests/test_phase9_truthfulness_api.py::test_sources_create_defaults_registered
+2026-12-30T00:07:53.5312606Z   /home/runner/work/yanai-cloud/yanai-cloud/backend/app/main.py:66: DeprecationWarning: 
+2026-12-30T00:07:53.5312942Z           on_event is deprecated, use lifespan event handlers instead.
+2026-12-30T00:07:53.5313160Z   
+2026-12-30T00:07:53.5313287Z           Read more about it in the
+2026-12-30T00:07:53.5313733Z           [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).
+2026-12-30T00:07:53.5314003Z           
+2026-12-30T00:07:53.5314139Z     @app.on_event("startup")
+2026-12-30T00:07:53.5314245Z 
+2026-12-30T00:07:53.5314385Z -- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+2026-12-30T00:07:53.5314757Z 13 passed, 5 warnings in 6.07s
+2026-12-30T00:07:53.6763956Z ##[group]Run set -e
+2026-12-30T00:07:53.6764154Z [36;1mset -e[0m
+2026-12-30T00:07:53.6764472Z [36;1mpython -m pytest tests/test_phase9_truthfulness_migration.py -q 2>&1 | tee ../evidence/ci-t1-migration.log[0m
+2026-12-30T00:07:53.6764909Z [36;1malembic downgrade base 2>&1 | tee ../evidence/ci-alembic-downgrade.log[0m
+2026-12-30T00:07:53.6765271Z [36;1malembic current 2>&1 | tee ../evidence/ci-alembic-current-after-downgrade.log[0m
+2026-12-30T00:07:53.6765786Z [36;1malembic upgrade head 2>&1 | tee ../evidence/ci-alembic-upgrade.log[0m
+2026-12-30T00:07:53.6766126Z [36;1malembic current 2>&1 | tee ../evidence/ci-alembic-current-after-upgrade.log[0m
+2026-12-30T00:07:53.6783317Z shell: /usr/bin/bash -e {0}
+2026-12-30T00:07:53.6783482Z env:
+2026-12-30T00:07:53.6783946Z   DATABASE_URL: ***127.0.0.1:5432/yanai_test
+2026-12-30T00:07:53.6784318Z   TEST_DATABASE_URL: ***127.0.0.1:5432/yanai_test
+2026-12-30T00:07:53.6784552Z   SECRET_KEY: ci-secret-key-0123456789abcdef0123456789
+2026-12-30T00:07:53.6784821Z   ENVIRONMENT: development
+2026-12-30T00:07:53.6785028Z   pythonLocation: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-30T00:07:53.6785314Z   PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib/pkgconfig
+2026-12-30T00:07:53.6785797Z   Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-30T00:07:53.6786061Z   Python2_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-30T00:07:53.6786319Z   Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-30T00:07:53.6786584Z   LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib
+2026-12-30T00:07:53.6786802Z ##[endgroup]
+2026-12-30T00:07:55.5154024Z ....                                                                     [100%]
+2026-12-30T00:07:55.5154541Z =============================== warnings summary ===============================
+2026-12-30T00:07:55.5155161Z ../../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+2026-12-30T00:07:55.5156086Z   /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+2026-12-30T00:07:55.5156774Z     _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+2026-12-30T00:07:55.5157023Z 
+2026-12-30T00:07:55.5157190Z -- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+2026-12-30T00:07:55.5157470Z 4 passed, 1 warning in 1.36s
+2026-12-30T00:07:56.0238548Z INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+2026-12-30T00:07:56.0239098Z INFO  [alembic.runtime.migration] Will assume transactional DDL.
+2026-12-30T00:07:56.0299261Z INFO  [alembic.runtime.migration] Running downgrade a1c9e7f20b31 -> f8a3d1c2b5e7, phase9 truthfulness T1: sources / evidence / answer_claims + 证据列扩展
+2026-12-30T00:07:56.0387139Z INFO  [alembic.runtime.migration] Running downgrade f8a3d1c2b5e7 -> d7e2a1b9c4f3, phase8 devices: 配对码、设备、任务队列（设备任务中心）
+2026-12-30T00:07:56.0417206Z INFO  [alembic.runtime.migration] Running downgrade d7e2a1b9c4f3 -> c6d1f0a6e5b1, phase7 user preferences（主题与壁纸）
+2026-12-30T00:07:56.0430409Z INFO  [alembic.runtime.migration] Running downgrade c6d1f0a6e5b1 -> b1be196a7eab, phase6 knowledge files chunks
+2026-12-30T00:07:56.0479120Z INFO  [alembic.runtime.migration] Running downgrade b1be196a7eab -> e1cc086f6005, phase5 memories settings audit
+2026-12-30T00:07:56.0516496Z INFO  [alembic.runtime.migration] Running downgrade e1cc086f6005 -> 2ddb5c2264c3, phase4 model usage
+2026-12-30T00:07:56.0540076Z INFO  [alembic.runtime.migration] Running downgrade 2ddb5c2264c3 -> 526f851fd439, phase3 sessions throttle security events
+2026-12-30T00:07:56.0584680Z INFO  [alembic.runtime.migration] Running downgrade 526f851fd439 -> , create users conversations messages user_devices
+2026-12-30T00:07:56.5660407Z INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+2026-12-30T00:07:56.5661181Z INFO  [alembic.runtime.migration] Will assume transactional DDL.
+2026-12-30T00:07:57.0968950Z INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+2026-12-30T00:07:57.0969501Z INFO  [alembic.runtime.migration] Will assume transactional DDL.
+2026-12-30T00:07:57.1031630Z INFO  [alembic.runtime.migration] Running upgrade  -> 526f851fd439, create users conversations messages user_devices
+2026-12-30T00:07:57.1202695Z INFO  [alembic.runtime.migration] Running upgrade 526f851fd439 -> 2ddb5c2264c3, phase3 sessions throttle security events
+2026-12-30T00:07:57.1307394Z INFO  [alembic.runtime.migration] Running upgrade 2ddb5c2264c3 -> e1cc086f6005, phase4 model usage
+2026-12-30T00:07:57.1357763Z INFO  [alembic.runtime.migration] Running upgrade e1cc086f6005 -> b1be196a7eab, phase5 memories settings audit
+2026-12-30T00:07:57.1460049Z INFO  [alembic.runtime.migration] Running upgrade b1be196a7eab -> c6d1f0a6e5b1, phase6 knowledge files chunks
+2026-12-30T00:07:57.1556990Z INFO  [alembic.runtime.migration] Running upgrade c6d1f0a6e5b1 -> d7e2a1b9c4f3, phase7 user preferences（主题与壁纸）
+2026-12-30T00:07:57.1581713Z INFO  [alembic.runtime.migration] Running upgrade d7e2a1b9c4f3 -> f8a3d1c2b5e7, phase8 devices: 配对码、设备、任务队列（设备任务中心）
+2026-12-30T00:07:57.1720391Z INFO  [alembic.runtime.migration] Running upgrade f8a3d1c2b5e7 -> a1c9e7f20b31, phase9 truthfulness T1: sources / evidence / answer_claims + 证据列扩展
+2026-12-30T00:07:57.7114997Z INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+2026-12-30T00:07:57.7115688Z INFO  [alembic.runtime.migration] Will assume transactional DDL.
+2026-12-30T00:07:57.7178067Z a1c9e7f20b31 (head)
+2026-12-30T00:07:57.8252621Z ##[group]Run python -m pytest tests -q 2>&1 | tee ../evidence/ci-backend-full.log
+2026-12-30T00:07:57.8253041Z [36;1mpython -m pytest tests -q 2>&1 | tee ../evidence/ci-backend-full.log[0m
+2026-12-30T00:07:57.8253308Z [36;1mtest ${PIPESTATUS[0]} -eq 0[0m
+2026-12-30T00:07:57.8270048Z shell: /usr/bin/bash -e {0}
+2026-12-30T00:07:57.8270215Z env:
+2026-12-30T00:07:57.8270707Z   DATABASE_URL: ***127.0.0.1:5432/yanai_test
+2026-12-30T00:07:57.8271061Z   TEST_DATABASE_URL: ***127.0.0.1:5432/yanai_test
+2026-12-30T00:07:57.8271290Z   SECRET_KEY: ci-secret-key-0123456789abcdef0123456789
+2026-12-30T00:07:57.8271505Z   ENVIRONMENT: development
+2026-12-30T00:07:57.8271707Z   pythonLocation: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-30T00:07:57.8271992Z   PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib/pkgconfig
+2026-12-30T00:07:57.8272273Z   Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-30T00:07:57.8272564Z   Python2_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-30T00:07:57.8272817Z   Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-30T00:07:57.8273077Z   LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib
+2026-12-30T00:07:57.8273299Z ##[endgroup]
+2026-12-30T00:08:32.9676216Z ........................................................................ [ 46%]
+2026-12-30T00:08:49.5180057Z ........................................................................ [ 92%]
+2026-12-30T00:08:49.8893965Z ...........                                                              [100%]
+2026-12-30T00:08:49.8894476Z =============================== warnings summary ===============================
+2026-12-30T00:08:49.8895087Z ../../../../../../opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40
+2026-12-30T00:08:49.8896526Z   /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+2026-12-30T00:08:49.8897669Z     _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+2026-12-30T00:08:49.8898068Z 
+2026-12-30T00:08:49.8898284Z tests/test_phase2.py::test_db_health_reports_real_tables
+2026-12-30T00:08:49.8898778Z   /home/runner/work/yanai-cloud/yanai-cloud/backend/app/main.py:58: DeprecationWarning: 
+2026-12-30T00:08:49.8899532Z           on_event is deprecated, use lifespan event handlers instead.
+2026-12-30T00:08:49.8899884Z   
+2026-12-30T00:08:49.8900073Z           Read more about it in the
+2026-12-30T00:08:49.8900519Z           [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).
+2026-12-30T00:08:49.8900945Z           
+2026-12-30T00:08:49.8901142Z     @app.on_event("startup")
+2026-12-30T00:08:49.8901298Z 
+2026-12-30T00:08:49.8901460Z tests/test_phase2.py::test_db_health_reports_real_tables
+2026-12-30T00:08:49.8901838Z tests/test_phase2.py::test_db_health_reports_real_tables
+2026-12-30T00:08:49.8902455Z   /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/fastapi/applications.py:4495: DeprecationWarning: 
+2026-12-30T00:08:49.8903089Z           on_event is deprecated, use lifespan event handlers instead.
+2026-12-30T00:08:49.8903421Z   
+2026-12-30T00:08:49.8903610Z           Read more about it in the
+2026-12-30T00:08:49.8904020Z           [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).
+2026-12-30T00:08:49.8904430Z           
+2026-12-30T00:08:49.8904635Z     return self.router.on_event(event_type)
+2026-12-30T00:08:49.8904828Z 
+2026-12-30T00:08:49.8904974Z tests/test_phase2.py::test_db_health_reports_real_tables
+2026-12-30T00:08:49.8905445Z   /home/runner/work/yanai-cloud/yanai-cloud/backend/app/main.py:66: DeprecationWarning: 
+2026-12-30T00:08:49.8906081Z           on_event is deprecated, use lifespan event handlers instead.
+2026-12-30T00:08:49.8906413Z   
+2026-12-30T00:08:49.8906596Z           Read more about it in the
+2026-12-30T00:08:49.8907143Z           [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).
+2026-12-30T00:08:49.8907557Z           
+2026-12-30T00:08:49.8907745Z     @app.on_event("startup")
+2026-12-30T00:08:49.8907894Z 
+2026-12-30T00:08:49.8908039Z tests/test_phase2.py::test_bogus_token_cookie_rejected
+2026-12-30T00:08:49.8909270Z   /opt/hostedtoolcache/Python/3.12.16/x64/lib/python3.12/site-packages/starlette/testclient.py:484: DeprecationWarning: Setting per-request cookies=<...> is being deprecated, because the expected behaviour on cookie persistence is ambiguous. Set cookies directly on the client instance instead.
+2026-12-30T00:08:49.8910451Z     return super().request(
+2026-12-30T00:08:49.8910605Z 
+2026-12-30T00:08:49.8910799Z -- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+2026-12-30T00:08:49.8911199Z 155 passed, 6 warnings in 51.57s
+2026-12-30T00:08:50.1411922Z ##[group]Run actions/upload-artifact@v4
+2026-12-30T00:08:50.1412112Z with:
+2026-12-30T00:08:50.1412245Z   name: t1-backend-logs
+2026-12-30T00:08:50.1412399Z   path: evidence/ci-*.log
+2026-12-30T00:08:50.1412553Z   if-no-files-found: warn
+2026-12-30T00:08:50.1412705Z   compression-level: 6
+2026-12-30T00:08:50.1412845Z   overwrite: false
+2026-12-30T00:08:50.1412986Z   include-hidden-files: false
+2026-12-30T00:08:50.1413137Z env:
+2026-12-30T00:08:50.1413592Z   DATABASE_URL: ***127.0.0.1:5432/yanai_test
+2026-12-30T00:08:50.1414020Z   TEST_DATABASE_URL: ***127.0.0.1:5432/yanai_test
+2026-12-30T00:08:50.1414244Z   SECRET_KEY: ci-secret-key-0123456789abcdef0123456789
+2026-12-30T00:08:50.1414448Z   ENVIRONMENT: development
+2026-12-30T00:08:50.1414641Z   pythonLocation: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-30T00:08:50.1414916Z   PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib/pkgconfig
+2026-12-30T00:08:50.1415226Z   Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-30T00:08:50.1415675Z   Python2_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-30T00:08:50.1416055Z   Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-30T00:08:50.1416316Z   LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib
+2026-12-30T00:08:50.1416525Z ##[endgroup]
+2026-12-30T00:08:50.2546794Z (node:3040) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-30T00:08:50.2547589Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-30T00:08:50.2606302Z With the provided path, there will be 8 files uploaded
+2026-12-30T00:08:50.2626102Z Artifact name is valid!
+2026-12-30T00:08:50.2627173Z Root directory input is valid!
+2026-12-30T00:08:50.5206735Z Beginning upload of artifact content to blob storage
+2026-12-30T00:08:50.5409039Z (node:3040) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-12-30T00:08:50.6720121Z Uploaded bytes 4496
+2026-12-30T00:08:50.7119093Z Finished uploading artifact content to blob storage!
+2026-12-30T00:08:50.7119725Z SHA256 digest of uploaded artifact zip is 91365d0da0fc48f712a387513e2b9954e9b23e6d59e6b77be3768988082203ac
+2026-12-30T00:08:50.7120686Z Finalizing artifact upload
+2026-12-30T00:08:51.0284226Z Artifact t1-backend-logs.zip successfully finalized. Artifact ID 18194943580
+2026-12-30T00:08:51.0284956Z Artifact t1-backend-logs has been successfully uploaded! Final size is 4496 bytes. Artifact ID is 18194943580
+2026-12-30T00:08:51.0290031Z Artifact download URL: https://github.com/nba88888/yanai-cloud/actions/runs/52642763105/artifacts/18194943580
+2026-12-30T00:08:51.0416640Z Post job cleanup.
+2026-12-30T00:08:51.1295421Z (node:3052) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-30T00:08:51.1296048Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-30T00:08:51.1410159Z Post job cleanup.
+2026-12-30T00:08:51.2077808Z [command]/usr/bin/git version
+2026-12-30T00:08:51.2109899Z git version 2.56.1
+2026-12-30T00:08:51.2141857Z Temporarily overriding HOME='/home/runner/work/_temp/8e2bcd00-e332-4bca-9cfa-56c1c620b7d3' before making global git config changes
+2026-12-30T00:08:51.2142473Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-30T00:08:51.2146690Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/yanai-cloud/yanai-cloud
+2026-12-30T00:08:51.2178423Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-30T00:08:51.2202755Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-30T00:08:51.2359249Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-30T00:08:51.2409307Z http.https://github.com/.extraheader
+2026-12-30T00:08:51.2417563Z [command]/usr/bin/git config --local --unset-all http.https://github.com/.extraheader
+2026-12-30T00:08:51.2424703Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-30T00:08:51.2700225Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-30T00:08:51.2756818Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-30T00:08:51.3039771Z Print service container logs: b48b5721e712402daed36ff234c00799_postgres14_41956e
+2026-12-30T00:08:51.3043592Z ##[command]/usr/bin/docker logs --details c99ab6891c7665918be7dcbbdebaf58248bc015963d0786f3974607ed30de752
+2026-12-30T00:08:51.3147314Z  The files belonging to this database system will be owned by user "postgres".
+2026-12-30T00:08:51.3149113Z  initdb: warning: enabling "trust" authentication for local connections
+2026-12-30T00:08:51.3156325Z  This user must also own the server process.
+2026-12-30T00:08:51.3156697Z  You can change this by editing pg_hba.conf or using the option -A, or
+2026-12-30T00:08:51.3157464Z  
+2026-12-30T00:08:51.3157718Z  --auth-local and --auth-host, the next time you run initdb.
+2026-12-30T00:08:51.3158072Z  The database cluster will be initialized with locale "en_US.utf8".
+2026-12-30T00:08:51.3158941Z  2026-12-30 00:07:22.722 UTC [1] LOG:  starting PostgreSQL 14.25 (Debian 14.25-1.pgdg13+1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit
+2026-12-30T00:08:51.3159467Z  The default database encoding has accordingly been set to "UTF8".
+2026-12-30T00:08:51.3159835Z  2026-12-30 00:07:22.722 UTC [1] LOG:  listening on IPv4 address "0.0.0.0", port 5432
+2026-12-30T00:08:51.3160198Z  The default text search configuration will be set to "english".
+2026-12-30T00:08:51.3160547Z  2026-12-30 00:07:22.722 UTC [1] LOG:  listening on IPv6 address "::", port 5432
+2026-12-30T00:08:51.3160835Z  
+2026-12-30T00:08:51.3161118Z  2026-12-30 00:07:22.723 UTC [1] LOG:  listening on Unix socket "/var/run/postgresql/.s.PGSQL.5432"
+2026-12-30T00:08:51.3161467Z  Data page checksums are disabled.
+2026-12-30T00:08:51.3161787Z  2026-12-30 00:07:22.724 UTC [63] LOG:  database system was shut down at 2026-12-30 00:07:22 UTC
+2026-12-30T00:08:51.3162103Z  
+2026-12-30T00:08:51.3162354Z  2026-12-30 00:07:22.727 UTC [1] LOG:  database system is ready to accept connections
+2026-12-30T00:08:51.3162736Z  fixing permissions on existing directory /var/lib/postgresql/data ... ok
+2026-12-30T00:08:51.3163198Z  2026-12-30 00:07:45.977 UTC [104] ERROR:  new row for relation "sources" violates check constraint "ck_sources_source_status"
+2026-12-30T00:08:51.3163623Z  creating subdirectories ... ok
+2026-12-30T00:08:51.3164224Z  2026-12-30 00:07:45.977 UTC [104] DETAIL:  Failing row contains (1, u:1, 1, private, doc, null, null, null, null, null, null, null, null, 3, trusted, null, null, null, null, null, f, active, null, 2026-12-30 00:07:45.977356+00, 2026-12-30 00:07:45.977356+00).
+2026-12-30T00:08:51.3164973Z  selecting dynamic shared memory implementation ... posix
+2026-12-30T00:08:51.3167490Z  2026-12-30 00:07:45.977 UTC [104] STATEMENT:  INSERT INTO sources (owner_key, user_id, visibility, kind, publisher, title, url, url_sha256, file_id, published_at, fetched_at, content_sha256, trust_level, source_status, reachable_at, identity_checked_at, valid_days, valid_until, expires_at, date_unknown, status, note) VALUES ($1::VARCHAR, $2::INTEGER, $3::VARCHAR, $4::VARCHAR, $5::VARCHAR, $6::VARCHAR, $7::VARCHAR, $8::VARCHAR, $9::INTEGER, $10::TIMESTAMP WITH TIME ZONE, $11::TIMESTAMP WITH TIME ZONE, $12::VARCHAR, $13::SMALLINT, $14::VARCHAR, $15::TIMESTAMP WITH TIME ZONE, $16::TIMESTAMP WITH TIME ZONE, $17::INTEGER, $18::TIMESTAMP WITH TIME ZONE, $19::TIMESTAMP WITH TIME ZONE, $20, $21::VARCHAR, $22::VARCHAR) RETURNING sources.id, sources.created_at, sources.updated_at
+2026-12-30T00:08:51.3169313Z  selecting default max_connections ... 100
+2026-12-30T00:08:51.3169518Z  selecting default shared_buffers ... 128MB
+2026-12-30T00:08:51.3169714Z  selecting default time zone ... Etc/UTC
+2026-12-30T00:08:51.3169903Z  creating configuration files ... ok
+2026-12-30T00:08:51.3170095Z  running bootstrap script ... ok
+2026-12-30T00:08:51.3170298Z  performing post-bootstrap initialization ... ok
+2026-12-30T00:08:51.3170512Z  syncing data to disk ... ok
+2026-12-30T00:08:51.3170669Z  
+2026-12-30T00:08:51.3170782Z  
+2026-12-30T00:08:51.3170940Z  Success. You can now start the database server using:
+2026-12-30T00:08:51.3171285Z  
+2026-12-30T00:08:51.3171455Z      pg_ctl -D /var/lib/postgresql/data -l logfile start
+2026-12-30T00:08:51.3171655Z  
+2026-12-30T00:08:51.3172063Z  waiting for server to start....2026-12-30 00:07:22.394 UTC [48] LOG:  starting PostgreSQL 14.25 (Debian 14.25-1.pgdg13+1) on x86_64-pc-linux-gnu, compiled by gcc (Debian 14.2.0-19) 14.2.0, 64-bit
+2026-12-30T00:08:51.3172633Z  2026-12-30 00:07:22.395 UTC [48] LOG:  listening on Unix socket "/var/run/postgresql/.s.PGSQL.5432"
+2026-12-30T00:08:51.3173002Z  2026-12-30 00:07:22.396 UTC [49] LOG:  database system was shut down at 2026-12-30 00:07:22 UTC
+2026-12-30T00:08:51.3173338Z  2026-12-30 00:07:22.398 UTC [48] LOG:  database system is ready to accept connections
+2026-12-30T00:08:51.3173587Z   done
+2026-12-30T00:08:51.3173780Z  server started
+2026-12-30T00:08:51.3173918Z  CREATE DATABASE
+2026-12-30T00:08:51.3174053Z  
+2026-12-30T00:08:51.3174164Z  
+2026-12-30T00:08:51.3174382Z  /usr/local/bin/docker-entrypoint.sh: ignoring /docker-entrypoint-initdb.d/*
+2026-12-30T00:08:51.3174735Z  
+2026-12-30T00:08:51.3174917Z  2026-12-30 00:07:22.609 UTC [48] LOG:  received fast shutdown request
+2026-12-30T00:08:51.3175272Z  waiting for server to shut down....2026-12-30 00:07:22.610 UTC [48] LOG:  aborting any active transactions
+2026-12-30T00:08:51.3175899Z  2026-12-30 00:07:22.611 UTC [48] LOG:  background worker "logical replication launcher" (PID 55) exited with exit code 1
+2026-12-30T00:08:51.3176252Z  2026-12-30 00:07:22.611 UTC [50] LOG:  shutting down
+2026-12-30T00:08:51.3176498Z  2026-12-30 00:07:22.615 UTC [48] LOG:  database system is shut down
+2026-12-30T00:08:51.3176729Z   done
+2026-12-30T00:08:51.3176854Z  server stopped
+2026-12-30T00:08:51.3176986Z  
+2026-12-30T00:08:51.3177149Z  PostgreSQL init process complete; ready for start up.
+2026-12-30T00:08:51.3177354Z  
+2026-12-30T00:08:51.3177918Z  2026-12-30 00:08:49.229 UTC [154] ERROR:  new row for relation "sources" violates check constraint "ck_sources_source_status"
+2026-12-30T00:08:51.3178996Z  2026-12-30 00:08:49.229 UTC [154] DETAIL:  Failing row contains (1, u:1, 1, private, doc, null, null, null, null, null, null, null, null, 3, trusted, null, null, null, null, null, f, active, null, 2026-12-30 00:08:49.229346+00, 2026-12-30 00:08:49.229346+00).
+2026-12-30T00:08:51.3181249Z  2026-12-30 00:08:49.229 UTC [154] STATEMENT:  INSERT INTO sources (owner_key, user_id, visibility, kind, publisher, title, url, url_sha256, file_id, published_at, fetched_at, content_sha256, trust_level, source_status, reachable_at, identity_checked_at, valid_days, valid_until, expires_at, date_unknown, status, note) VALUES ($1::VARCHAR, $2::INTEGER, $3::VARCHAR, $4::VARCHAR, $5::VARCHAR, $6::VARCHAR, $7::VARCHAR, $8::VARCHAR, $9::INTEGER, $10::TIMESTAMP WITH TIME ZONE, $11::TIMESTAMP WITH TIME ZONE, $12::VARCHAR, $13::SMALLINT, $14::VARCHAR, $15::TIMESTAMP WITH TIME ZONE, $16::TIMESTAMP WITH TIME ZONE, $17::INTEGER, $18::TIMESTAMP WITH TIME ZONE, $19::TIMESTAMP WITH TIME ZONE, $20, $21::VARCHAR, $22::VARCHAR) RETURNING sources.id, sources.created_at, sources.updated_at
+2026-12-30T00:08:51.3187831Z Stop and remove container: b48b5721e712402daed36ff234c00799_postgres14_41956e
+2026-12-30T00:08:51.3191714Z ##[command]/usr/bin/docker rm --force c99ab6891c7665918be7dcbbdebaf58248bc015963d0786f3974607ed30de752
+2026-12-30T00:08:51.4337069Z c99ab6891c7665918be7dcbbdebaf58248bc015963d0786f3974607ed30de752
+2026-12-30T00:08:51.4358243Z Remove container network: github_network_eb509138f3ec4664a8e61b82ad790006
+2026-12-30T00:08:51.4361448Z ##[command]/usr/bin/docker network rm github_network_eb509138f3ec4664a8e61b82ad790006
+2026-12-30T00:08:51.5429568Z github_network_eb509138f3ec4664a8e61b82ad790006
+2026-12-30T00:08:51.5492517Z Cleaning up orphan processes
+2026-12-30T00:08:51.5751202Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@v4, actions/setup-python@v5, actions/upload-artifact@v4. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/

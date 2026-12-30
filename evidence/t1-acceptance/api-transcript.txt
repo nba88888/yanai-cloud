@@ -1,0 +1,46 @@
+== 真实 HTTP 调用记录（uvicorn 127.0.0.1:8011 + PostgreSQL yanai_test）==
+  POST /api/v1/auth/register -> 201
+register usera: 201 user_id=3 csrf=yes
+  POST /api/v1/auth/register -> 201
+register userb: 201 user_id=4 csrf=yes
+  POST /api/v1/knowledge/files -> 201
+A upload file: 201 2
+  GET /api/v1/knowledge/files?limit=5 -> 200
+A file_id = 2
+  POST /api/v1/sources -> 201
+  A create with own file_id -> 201 source_id= 1 status= registered expires= None basis= None
+  POST /api/v1/sources -> 400
+  B create with A's file_id -> 400 {"detail": "file_id 不存在或不属于当前账号"}
+  POST /api/v1/sources -> 400
+  A create with nonexistent file_id -> 400 {"detail": "file_id 不存在或不属于当前账号"}
+  POST /api/v1/sources -> 400
+  B create same URL (different owner) -> 400 id= None
+  POST /api/v1/sources -> 400
+  A create duplicate URL -> 400 {"detail": "该链接已登记过（同一账号同一链接只允许一条）"}
+  POST /api/v1/sources -> 403
+  A create source_status=reachable -> 403 {"detail": "当前版本没有任何来源核验动作，禁止写入 reachable/identity_verified"}
+  POST /api/v1/sources -> 400
+  A create ftp url -> 400 {"detail": "只支持 http/https 链接"}
+  PATCH /api/v1/sources/1 -> 403
+  B PATCH A's source -> 403 {"detail": "来源不存在或无权修改"}
+  PATCH /api/v1/sources/1 -> 400
+  A PATCH valid_days=180 -> 400 expires= None basis= None
+  DELETE /api/v1/sources/1 -> 403
+  B DELETE A's source -> 403
+  DELETE /api/v1/sources/1 -> 200
+  A DELETE own source -> 200 status= None
+  GET /api/v1/sources -> 200
+  A list -> 200 count= 1 labels= [None]
+  GET /api/v1/sources?include_public=false -> 200
+  A list include_public=false -> 200 count= 1
+  PATCH /api/v1/evidence/files/1 -> 404
+  GET /api/v1/evidence/messages/1 -> 404
+  B GET evidence of message 1 -> 404 {"detail": "消息不存在"}
+  GET /api/v1/knowledge/search?q=%E8%90%A5%E6%94%B6 -> 200
+  A search -> 200 hits= 1
+   hit keys: ['chunk_idx', 'date_unknown', 'file_id', 'filename', 'score', 'snippet', 'source']
+   source/date_unknown: {"source": null, "date_unknown": null, "source_status": null, "source_type": null}
+  GET /api/v1/sources -> 401
+  anonymous GET /sources -> 401
+  POST /api/v1/sources -> 403
+  anonymous POST /sources -> 403

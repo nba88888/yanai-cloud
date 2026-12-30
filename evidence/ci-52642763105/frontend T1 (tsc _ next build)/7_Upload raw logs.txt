@@ -1,0 +1,23 @@
+﻿2026-12-30T00:07:43.5269026Z ##[group]Run actions/upload-artifact@v4
+2026-12-30T00:07:43.5269283Z with:
+2026-12-30T00:07:43.5269464Z   name: t1-frontend-logs
+2026-12-30T00:07:43.5269674Z   path: evidence/ci-frontend-*.log
+2026-12-30T00:07:43.5269907Z   if-no-files-found: warn
+2026-12-30T00:07:43.5270105Z   compression-level: 6
+2026-12-30T00:07:43.5270306Z   overwrite: false
+2026-12-30T00:07:43.5270492Z   include-hidden-files: false
+2026-12-30T00:07:43.5270696Z ##[endgroup]
+2026-12-30T00:07:43.6692950Z (node:2092) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.
+2026-12-30T00:07:43.6694143Z (Use `node --trace-deprecation ...` to show where the warning was created)
+2026-12-30T00:07:43.6784539Z With the provided path, there will be 2 files uploaded
+2026-12-30T00:07:43.6786002Z Artifact name is valid!
+2026-12-30T00:07:43.6786870Z Root directory input is valid!
+2026-12-30T00:07:44.0458187Z Beginning upload of artifact content to blob storage
+2026-12-30T00:07:44.0612947Z (node:2092) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-12-30T00:07:44.3259384Z Uploaded bytes 947
+2026-12-30T00:07:44.4012870Z Finished uploading artifact content to blob storage!
+2026-12-30T00:07:44.4014231Z SHA256 digest of uploaded artifact zip is 471c1ae55547d5dfcce2a7aed423c661be6178a5c5d91a2479f2e5f52e3b7aae
+2026-12-30T00:07:44.4014957Z Finalizing artifact upload
+2026-12-30T00:07:44.7567143Z Artifact t1-frontend-logs.zip successfully finalized. Artifact ID 18194993347
+2026-12-30T00:07:44.7568249Z Artifact t1-frontend-logs has been successfully uploaded! Final size is 947 bytes. Artifact ID is 18194993347
+2026-12-30T00:07:44.7574139Z Artifact download URL: https://github.com/nba88888/yanai-cloud/actions/runs/52642763105/artifacts/18194993347

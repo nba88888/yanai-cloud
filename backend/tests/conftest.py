@@ -24,7 +24,7 @@ BACKEND_DIR = Path(__file__).resolve().parent.parent
 ALL_TABLES = (
     "users, conversations, messages, user_devices, user_sessions, login_throttle, security_events, "
     "model_usage, memories, memory_settings, memory_audit, knowledge_files, knowledge_chunks, user_preferences, "
-    "device_pair_codes, device_agents, device_tasks"
+    "device_pair_codes, device_agents, device_tasks, sources, evidence, answer_claims"
 )
 
 

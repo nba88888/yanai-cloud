@@ -1,0 +1,4 @@
+未配置 SECRET_KEY，开发环境已生成临时密钥；重启后旧令牌会失效
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+a1c9e7f20b31 (head)

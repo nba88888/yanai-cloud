@@ -11,6 +11,9 @@ from sqlalchemy import or_, select
 from starlette.concurrency import run_in_threadpool
 
 from app.deps import CurrentUser, DbSession
+from app.models import Source
+from app.truthfulness.policy import SOURCE_STATUS_LABELS
+from app.truthfulness.sources import visible_owner_keys
 from app.knowledge import storage
 from app.knowledge.extract import (
     ALLOWED_EXT,
@@ -191,12 +194,48 @@ def search_files(
     if not q.strip():
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "搜索词不能为空")
     hits = search(db, user.id, q, limit)
+    # 旧字段全部保留，只增 source / date_unknown（设计稿 §12）
+    file_ids = {hit.file_id for hit in hits}
+    sources: dict[int, Source] = {}
+    if file_ids:
+        rows = db.execute(
+            select(Source)
+            .where(
+                Source.owner_key.in_(visible_owner_keys(user.id)),
+                Source.file_id.in_(file_ids),
+                Source.status == "active",
+            )
+            .order_by(Source.trust_level.desc(), Source.id)
+        ).scalars().all()
+        for row in rows:
+            sources.setdefault(row.file_id, row)
     return {
         "query": q,
         "count": len(hits),
         "hits": [
-            {"file_id": h.file_id, "filename": h.filename, "chunk_idx": h.chunk_idx,
-             "score": h.score, "snippet": h.content[:400]}
+            {
+                "file_id": h.file_id,
+                "filename": h.filename,
+                "chunk_idx": h.chunk_idx,
+                "score": h.score,
+                "snippet": h.content[:400],
+                "date_unknown": bool(sources[h.file_id].date_unknown) if h.file_id in sources else None,
+                "source": (
+                    {
+                        "id": sources[h.file_id].id,
+                        "kind": sources[h.file_id].kind,
+                        "title": sources[h.file_id].title,
+                        "publisher": sources[h.file_id].publisher,
+                        "url": sources[h.file_id].url,
+                        "source_status": sources[h.file_id].source_status,
+                        "source_status_label": SOURCE_STATUS_LABELS["registered"],
+                        "trust_level": sources[h.file_id].trust_level,
+                        "trust_level_meaning": "用户自评优先级，不是权威认证",
+                    }
+                    if h.file_id in sources
+                    else None
+                ),
+            }
             for h in hits
         ],
     }

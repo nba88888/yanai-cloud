@@ -1,0 +1,78 @@
+﻿2026-12-30T00:07:27.5070093Z ##[group]Run actions/checkout@v4
+2026-12-30T00:07:27.5070413Z with:
+2026-12-30T00:07:27.5070549Z   fetch-depth: 1
+2026-12-30T00:07:27.5070719Z   repository: nba88888/yanai-cloud
+2026-12-30T00:07:27.5072415Z   token: ***
+2026-12-30T00:07:27.5072553Z   ssh-strict: true
+2026-12-30T00:07:27.5072695Z   ssh-user: git
+2026-12-30T00:07:27.5072841Z   persist-credentials: true
+2026-12-30T00:07:27.5073001Z   clean: true
+2026-12-30T00:07:27.5073146Z   sparse-checkout-cone-mode: true
+2026-12-30T00:07:27.5073318Z   fetch-tags: false
+2026-12-30T00:07:27.5073457Z   show-progress: true
+2026-12-30T00:07:27.5073597Z   lfs: false
+2026-12-30T00:07:27.5073727Z   submodules: false
+2026-12-30T00:07:27.5073874Z   set-safe-directory: true
+2026-12-30T00:07:27.5074042Z   allow-unsafe-pr-checkout: false
+2026-12-30T00:07:27.5074292Z env:
+2026-12-30T00:07:27.5074668Z   DATABASE_URL: ***127.0.0.1:5432/yanai_test
+2026-12-30T00:07:27.5075037Z   TEST_DATABASE_URL: ***127.0.0.1:5432/yanai_test
+2026-12-30T00:07:27.5075270Z   SECRET_KEY: ci-secret-key-0123456789abcdef0123456789
+2026-12-30T00:07:27.5075749Z   ENVIRONMENT: development
+2026-12-30T00:07:27.5075907Z ##[endgroup]
+2026-12-30T00:07:27.5824815Z Syncing repository: nba88888/yanai-cloud
+2026-12-30T00:07:27.5826755Z ##[group]Getting Git version info
+2026-12-30T00:07:27.5827217Z Working directory is '/home/runner/work/yanai-cloud/yanai-cloud'
+2026-12-30T00:07:27.5827885Z [command]/usr/bin/git version
+2026-12-30T00:07:27.5863248Z git version 2.56.1
+2026-12-30T00:07:27.5878419Z ##[endgroup]
+2026-12-30T00:07:27.5890957Z Temporarily overriding HOME='/home/runner/work/_temp/48700860-d6ac-420a-bd29-4d7dcd875429' before making global git config changes
+2026-12-30T00:07:27.5891994Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-30T00:07:27.5896415Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/yanai-cloud/yanai-cloud
+2026-12-30T00:07:27.5925121Z Deleting the contents of '/home/runner/work/yanai-cloud/yanai-cloud'
+2026-12-30T00:07:27.5927889Z ##[group]Initializing the repository
+2026-12-30T00:07:27.5931000Z [command]/usr/bin/git init /home/runner/work/yanai-cloud/yanai-cloud
+2026-12-30T00:07:27.5986981Z hint: Using 'master' as the name for the initial branch. This default branch name
+2026-12-30T00:07:27.5987708Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+2026-12-30T00:07:27.5988330Z hint: to use in all of your new repositories, which will suppress this warning,
+2026-12-30T00:07:27.5988806Z hint: call:
+2026-12-30T00:07:27.5989063Z hint:
+2026-12-30T00:07:27.5989414Z hint: 	git config --global init.defaultBranch <name>
+2026-12-30T00:07:27.5989799Z hint:
+2026-12-30T00:07:27.5990158Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+2026-12-30T00:07:27.5990738Z hint: 'development'. The just-created branch can be renamed via this command:
+2026-12-30T00:07:27.5991195Z hint:
+2026-12-30T00:07:27.5991451Z hint: 	git branch -m <name>
+2026-12-30T00:07:27.5991744Z hint:
+2026-12-30T00:07:27.5992149Z hint: Disable this message with "git config set advice.defaultBranchName false"
+2026-12-30T00:07:27.5992791Z Initialized empty Git repository in /home/runner/work/yanai-cloud/yanai-cloud/.git/
+2026-12-30T00:07:27.6004975Z [command]/usr/bin/git remote add origin https://github.com/nba88888/yanai-cloud
+2026-12-30T00:07:27.6021878Z ##[endgroup]
+2026-12-30T00:07:27.6022537Z ##[group]Disabling automatic garbage collection
+2026-12-30T00:07:27.6025979Z [command]/usr/bin/git config --local gc.auto 0
+2026-12-30T00:07:27.6055359Z ##[endgroup]
+2026-12-30T00:07:27.6055909Z ##[group]Setting up auth
+2026-12-30T00:07:27.6061841Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-30T00:07:27.6082563Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-30T00:07:27.6294430Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-30T00:07:27.6320609Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-30T00:07:27.6492399Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-30T00:07:27.6517014Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-30T00:07:27.6645647Z [command]/usr/bin/git config --local http.https://github.com/.extraheader AUTHORIZATION: basic ***
+2026-12-30T00:07:27.6691022Z ##[endgroup]
+2026-12-30T00:07:27.6698153Z ##[group]Fetching the repository
+2026-12-30T00:07:27.6698837Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +391ad59bc1181b410e8c855a82dad0556fe1f5f7:refs/remotes/origin/work/truthfulness-t1-impl
+2026-12-30T00:07:28.7780554Z From https://github.com/nba88888/yanai-cloud
+2026-12-30T00:07:28.7781243Z  * [new ref]         391ad59bc1181b410e8c855a82dad0556fe1f5f7 -> origin/work/truthfulness-t1-impl
+2026-12-30T00:07:28.7785623Z ##[endgroup]
+2026-12-30T00:07:28.7785958Z ##[group]Determining the checkout info
+2026-12-30T00:07:28.7787839Z ##[endgroup]
+2026-12-30T00:07:28.7792093Z [command]/usr/bin/git sparse-checkout disable
+2026-12-30T00:07:28.7824567Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+2026-12-30T00:07:28.7846648Z ##[group]Checking out the ref
+2026-12-30T00:07:28.7856643Z [command]/usr/bin/git checkout --progress --force -B work/truthfulness-t1-impl refs/remotes/origin/work/truthfulness-t1-impl
+2026-12-30T00:07:28.8401492Z Switched to a new branch 'work/truthfulness-t1-impl'
+2026-12-30T00:07:28.8402244Z branch 'work/truthfulness-t1-impl' set up to track 'origin/work/truthfulness-t1-impl'.
+2026-12-30T00:07:28.8407479Z ##[endgroup]
+2026-12-30T00:07:28.8437958Z [command]/usr/bin/git log -1 --format=%H
+2026-12-30T00:07:28.8452054Z 391ad59bc1181b410e8c855a82dad0556fe1f5f7

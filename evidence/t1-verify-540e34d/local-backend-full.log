@@ -1,0 +1,42 @@
+........................................................................ [ 46%]
+........................................................................ [ 92%]
+...........                                                              [100%]
+=============================== warnings summary ===============================
+../../yan-ai-cloud/backend/.venv/lib/python3.12/site-packages/starlette/testclient.py:40
+  /home/user/Doubao/chats/61144244913922/yan-ai-cloud/backend/.venv/lib/python3.12/site-packages/starlette/testclient.py:40: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
+    _PortalFactoryType = typing.Callable[[], typing.ContextManager[anyio.abc.BlockingPortal]]
+
+tests/test_phase2.py::test_db_health_reports_real_tables
+  /home/user/Doubao/chats/61144244913922/yan-ai-cloud-t1/backend/app/main.py:58: DeprecationWarning: 
+          on_event is deprecated, use lifespan event handlers instead.
+  
+          Read more about it in the
+          [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).
+          
+    @app.on_event("startup")
+
+tests/test_phase2.py::test_db_health_reports_real_tables
+tests/test_phase2.py::test_db_health_reports_real_tables
+  /home/user/Doubao/chats/61144244913922/yan-ai-cloud/backend/.venv/lib/python3.12/site-packages/fastapi/applications.py:4495: DeprecationWarning: 
+          on_event is deprecated, use lifespan event handlers instead.
+  
+          Read more about it in the
+          [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).
+          
+    return self.router.on_event(event_type)
+
+tests/test_phase2.py::test_db_health_reports_real_tables
+  /home/user/Doubao/chats/61144244913922/yan-ai-cloud-t1/backend/app/main.py:66: DeprecationWarning: 
+          on_event is deprecated, use lifespan event handlers instead.
+  
+          Read more about it in the
+          [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).
+          
+    @app.on_event("startup")
+
+tests/test_phase2.py::test_bogus_token_cookie_rejected
+  /home/user/Doubao/chats/61144244913922/yan-ai-cloud/backend/.venv/lib/python3.12/site-packages/starlette/testclient.py:484: DeprecationWarning: Setting per-request cookies=<...> is being deprecated, because the expected behaviour on cookie persistence is ambiguous. Set cookies directly on the client instance instead.
+    return super().request(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+155 passed, 6 warnings in 69.58s (0:01:09)

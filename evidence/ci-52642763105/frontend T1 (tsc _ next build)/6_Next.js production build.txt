@@ -1,0 +1,35 @@
+﻿2026-12-30T00:07:29.0694766Z ##[group]Run npx next build 2>&1 | tee ../evidence/ci-frontend-build.log
+2026-12-30T00:07:29.0695230Z [36;1mnpx next build 2>&1 | tee ../evidence/ci-frontend-build.log[0m
+2026-12-30T00:07:29.0724077Z shell: /usr/bin/bash -e {0}
+2026-12-30T00:07:29.0724322Z ##[endgroup]
+2026-12-30T00:07:29.6786141Z ⚠ No build cache found. Please configure build caching for faster rebuilds. Read more: https://nextjs.org/docs/messages/no-cache
+2026-12-30T00:07:29.6963235Z Attention: Next.js now collects completely anonymous telemetry regarding usage.
+2026-12-30T00:07:29.6964264Z This information is used to shape Next.js' roadmap and prioritize features.
+2026-12-30T00:07:29.6965380Z You can learn more, including how to opt-out if you'd not like to participate in this anonymous program, by visiting the following URL:
+2026-12-30T00:07:29.6966657Z https://nextjs.org/telemetry
+2026-12-30T00:07:29.6966911Z 
+2026-12-30T00:07:29.7782930Z   ▲ Next.js 14.2.21
+2026-12-30T00:07:29.7783774Z 
+2026-12-30T00:07:29.7903752Z    Creating an optimized production build ...
+2026-12-30T00:07:36.3132601Z  ✓ Compiled successfully
+2026-12-30T00:07:36.3138442Z    Linting and checking validity of types ...
+2026-12-30T00:07:39.0445539Z    Collecting page data ...
+2026-12-30T00:07:39.7664996Z    Generating static pages (0/4) ...
+2026-12-30T00:07:39.9338439Z    Generating static pages (1/4) 
+2026-12-30T00:07:39.9339738Z    Generating static pages (2/4) 
+2026-12-30T00:07:40.0415747Z    Generating static pages (3/4) 
+2026-12-30T00:07:40.1147828Z  ✓ Generating static pages (4/4)
+2026-12-30T00:07:40.4710503Z    Finalizing page optimization ...
+2026-12-30T00:07:40.4711121Z    Collecting build traces ...
+2026-12-30T00:07:43.4782591Z 
+2026-12-30T00:07:43.4859086Z Route (app)                              Size     First Load JS
+2026-12-30T00:07:43.4860162Z ┌ ○ /                                    29 kB           116 kB
+2026-12-30T00:07:43.4860816Z └ ○ /_not-found                          873 B            88 kB
+2026-12-30T00:07:43.4861308Z + First Load JS shared by all            87.1 kB
+2026-12-30T00:07:43.4861914Z   ├ chunks/117-ddcddc5acd3e6b60.js       31.6 kB
+2026-12-30T00:07:43.4862410Z   ├ chunks/fd9d1056-492374e25eee495c.js  53.6 kB
+2026-12-30T00:07:43.4862901Z   └ other shared chunks (total)          1.92 kB
+2026-12-30T00:07:43.4863706Z 
+2026-12-30T00:07:43.4863719Z 
+2026-12-30T00:07:43.4864020Z ○  (Static)  prerendered as static content
+2026-12-30T00:07:43.4866673Z 

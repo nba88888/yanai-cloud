@@ -1,0 +1,10 @@
+== 公共来源 + 文件来源联合展示 ==
+register -> 201
+upload file -> 201 file_id 3
+create source bound to file -> 201 source_id 7
+search -> 200 hits 1
+   hit: {"file_id": 3, "filename": "report.txt", "chunk_idx": 0, "score": 1.0, "snippet": "2026年公司营收12.3亿元，同比增长18%。", "date_unknown": false, "source": {"id": 7, "kind": "official", "title": "公司年报 2026", "publisher": "示例公司", "url": "https://example.com/annual-2026", "source_status": "registered", "source_status_label": "用户登记，未核验", "trust_level": 3, "trust_level_meaning": "用户自评优先级，不是权威认证"}}
+list -> 200 total 2 public 1 mine 1
+   public row: {"id": 5, "title": "公共来源：国家统计年鉴（只读示例）", "visibility": "public", "owned": false, "status": "active", "source_status_label": "用户登记，未核验"}
+PATCH public source -> 403 {"detail": "来源不存在或无权修改"}
+list include_public=false -> 200 count 1 (public 应被排除)

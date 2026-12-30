@@ -267,6 +267,24 @@ python -m pytest -q                            # 47 项（14 二阶段 + 25 三�
 - 上游 402 / 429 / 503+`Retry-After` 归为额度/限流：不重试、原样透出等待时间、明确写"未产生任何付费调用"。
 - 详细额度与 Key 安全配置见 `docs/FREE-MODEL-CATALOG.md`；真实验收脚本 `tools/free-model-acceptance.py`。
 
+## 真实性机制 T1（数据层与接口骨架）
+
+设计稿：`docs/TRUTHFULNESS-T1-T2-DESIGN.md`（v6）。本阶段**只做数据层、来源登记、证据读取与校验原语**，
+聊天主链路接入属 T2，尚未开始（详见"当前边界"）。
+
+- 新增表：`sources`（按 `owner_key` 去重，`u:<id>` / `public`）、`evidence`（回答的证据快照，`UNIQUE(message_id, marker)`）、
+  `answer_claims`（断言与校验结果）；`knowledge_files` 增 6 列来源登记；`messages` 增 `truth_verdict`。
+- 迁移 `a1c9e7f20b31`（`f8a3d1c2b5e7` 之后），纯新增 DDL、无回填、可 downgrade。
+- 接口：`GET/POST /api/v1/sources`、`PATCH/DELETE /api/v1/sources/{id}`（public 行任何用户不可写）、
+  `GET /api/v1/evidence/messages/{id}`（仅本人，他人与不存在统一 404）。
+- 口径（前端必须原文照用）：
+  - `source_status=registered` = 「用户登记，未核验」。本版本不会出现 `reachable`/`identity_verified`，
+    服务层直接拒绝写入（没有核验流程，写了就是伪造）。
+  - `trust_level` = 用户自评排序优先级，**不是权威认证**，不得渲染成星级权威度。
+  - `claim_type=literal_match` = 「引文与原文一致（未判断语义是否支持）」；**不等于事实为真**，全仓不使用 `verified`。
+- 纯函数入口：`app/truthfulness/sources.py`（URL 归一化、`resolve_expiry` 唯一过期计算）、
+  `contract.py`（`[E#]` 解析、降级链）、`verifier.py`（机械字面校验 v0）、`retrieval.py`（检索结果纯数据包装）、`store.py`。
+
 ## 当前边界（未实现，勿当成已完成）
 
 - 模型适配层已实现并用本地真实 SSE 服务验证；**厂商真实调用尚未验证**，因为还没有任何厂商 API Key。
@@ -285,3 +303,6 @@ python -m pytest -q                            # 47 项（14 二阶段 + 25 三�
 - 智能体中心仍是如实标注的占位页（无运行时）；Windows 电脑助手已实现真实的设备通道（第八阶段），
   但**桌面端 Agent 还没接进来**，所以页面上没有设备时就是空的。
 - 主题只做了四套官方预设，没有自定义配色编辑器；壁纸只能上传一张（替换式）。
+- **真实性机制 T1 已落地数据层与接口，但聊天回答还不会产出证据/断言**：检索接入、evidence 事件、
+  verifier 接线属 T2；`messages.truth_verdict` 目前对任何回答都保持 NULL，前端也未实现 SourcesPanel，
+  因此界面上看不到引用与过期标注。

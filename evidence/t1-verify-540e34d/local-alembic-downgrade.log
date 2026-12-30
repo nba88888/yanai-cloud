@@ -1,0 +1,11 @@
+未配置 SECRET_KEY，开发环境已生成临时密钥；重启后旧令牌会失效
+INFO  [alembic.runtime.migration] Context impl PostgresqlImpl.
+INFO  [alembic.runtime.migration] Will assume transactional DDL.
+INFO  [alembic.runtime.migration] Running downgrade a1c9e7f20b31 -> f8a3d1c2b5e7, phase9 truthfulness T1: sources / evidence / answer_claims + 证据列扩展
+INFO  [alembic.runtime.migration] Running downgrade f8a3d1c2b5e7 -> d7e2a1b9c4f3, phase8 devices: 配对码、设备、任务队列（设备任务中心）
+INFO  [alembic.runtime.migration] Running downgrade d7e2a1b9c4f3 -> c6d1f0a6e5b1, phase7 user preferences（主题与壁纸）
+INFO  [alembic.runtime.migration] Running downgrade c6d1f0a6e5b1 -> b1be196a7eab, phase6 knowledge files chunks
+INFO  [alembic.runtime.migration] Running downgrade b1be196a7eab -> e1cc086f6005, phase5 memories settings audit
+INFO  [alembic.runtime.migration] Running downgrade e1cc086f6005 -> 2ddb5c2264c3, phase4 model usage
+INFO  [alembic.runtime.migration] Running downgrade 2ddb5c2264c3 -> 526f851fd439, phase3 sessions throttle security events
+INFO  [alembic.runtime.migration] Running downgrade 526f851fd439 -> , create users conversations messages user_devices

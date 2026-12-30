@@ -1,0 +1,20 @@
+﻿2026-12-30T00:07:29.0238840Z ##[group]Run echo "commit=$(git rev-parse HEAD)" | tee commit.txt
+2026-12-30T00:07:29.0239307Z [36;1mecho "commit=$(git rev-parse HEAD)" | tee commit.txt[0m
+2026-12-30T00:07:29.0239607Z [36;1mecho "short=$(git rev-parse --short HEAD)" >> commit.txt[0m
+2026-12-30T00:07:29.0239845Z [36;1mcat commit.txt[0m
+2026-12-30T00:07:29.0315431Z shell: /usr/bin/bash -e {0}
+2026-12-30T00:07:29.0316237Z env:
+2026-12-30T00:07:29.0316957Z   DATABASE_URL: ***127.0.0.1:5432/yanai_test
+2026-12-30T00:07:29.0317526Z   TEST_DATABASE_URL: ***127.0.0.1:5432/yanai_test
+2026-12-30T00:07:29.0317771Z   SECRET_KEY: ci-secret-key-0123456789abcdef0123456789
+2026-12-30T00:07:29.0317996Z   ENVIRONMENT: development
+2026-12-30T00:07:29.0318203Z   pythonLocation: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-30T00:07:29.0318495Z   PKG_CONFIG_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib/pkgconfig
+2026-12-30T00:07:29.0318802Z   Python_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-30T00:07:29.0319055Z   Python2_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-30T00:07:29.0319351Z   Python3_ROOT_DIR: /opt/hostedtoolcache/Python/3.12.16/x64
+2026-12-30T00:07:29.0319608Z   LD_LIBRARY_PATH: /opt/hostedtoolcache/Python/3.12.16/x64/lib
+2026-12-30T00:07:29.0319839Z ##[endgroup]
+2026-12-30T00:07:29.0412051Z commit=391ad59bc1181b410e8c855a82dad0556fe1f5f7
+2026-12-30T00:07:29.0433353Z commit=391ad59bc1181b410e8c855a82dad0556fe1f5f7
+2026-12-30T00:07:29.0433821Z short=391ad59

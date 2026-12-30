@@ -139,6 +139,8 @@ export type KnowledgeHit = {
   chunk_idx: number;
   score: number;
   snippet: string;
+  date_unknown?: boolean | null;
+  source?: SourceBrief | null;
 };
 export type PaymentEstimate = { available: boolean; usd: number | null; input_tokens: number; output_tokens: number; note: string; source: string | null };
 export type PaymentRequired = { type: "payment_required"; message: string; model: string; label: string; estimate: PaymentEstimate; requires: string };
@@ -155,6 +157,73 @@ export type StreamHandler = {
   onError?: (message: string) => void;
   onPaymentRequired?: (info: PaymentRequired) => void;
   onDone?: () => void;
+};
+
+// ---- 真实性机制 T1：来源登记与证据读取 ----
+export type SourceStatus = "registered" | "reachable" | "identity_verified";
+export type SourceBrief = {
+  id: number;
+  kind: string;
+  title: string | null;
+  publisher: string | null;
+  url: string | null;
+  source_status: SourceStatus;
+  source_status_label: string;
+  trust_level: number;
+  trust_level_meaning: string;
+};
+export type SourceItem = SourceBrief & {
+  file_id: number | null;
+  visibility: string;
+  published_at: string | null;
+  valid_days: number | null;
+  valid_until: string | null;
+  expires_at: string | null;
+  stale: boolean;
+  date_unknown: boolean;
+  status: string;
+  note: string | null;
+  owned: boolean;
+  created_at: string;
+  updated_at: string;
+};
+export type SourcesList = {
+  items: SourceItem[];
+  disclosure: { source_status_note: string; unregistered_doc_label: string };
+};
+export type SourceCreateIn = {
+  kind: string;
+  title?: string | null;
+  publisher?: string | null;
+  url?: string | null;
+  file_id?: number | null;
+  published_at?: string | null;
+  valid_days?: number | null;
+  valid_until?: string | null;
+  trust_level?: number;
+  note?: string | null;
+};
+export type MessageEvidence = {
+  message_id: number;
+  verdict: string | null;
+  truth_verdict: string | null;
+  claims: {
+    idx: number;
+    text: string;
+    claim_type: string;
+    evidence_markers: string[];
+    verifier_status: string;
+    verifier_note: string | null;
+  }[];
+  evidence: {
+    marker: string;
+    quote: string;
+    chunk_idx: number | null;
+    score: number | null;
+    file: { id: number; filename: string; source_label: string } | null;
+    source: SourceBrief | null;
+  }[];
+  disclosure: { literal_match_meaning: string; registered_meaning: string };
 };
 
 export class ApiError extends Error {
@@ -474,6 +543,15 @@ export const api = {
   searchKnowledge: (q: string) => request<{ query: string; count: number; hits: KnowledgeHit[] }>(
     `/api/v1/knowledge/search?q=${encodeURIComponent(q)}`),
   knowledgeDownloadUrl: (id: number) => `${BASE}/api/v1/knowledge/files/${id}/download`,
+  listSources: () => request<SourcesList>(`/api/v1/sources`),
+  createSource: (body: SourceCreateIn) =>
+    request<SourceItem>(`/api/v1/sources`, { method: "POST", body: JSON.stringify(body) }),
+  patchSource: (id: number, body: Partial<SourceCreateIn>) =>
+    request<SourceItem>(`/api/v1/sources/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+  deleteSource: (id: number) =>
+    request<{ id: number; status: string }>(`/api/v1/sources/${id}`, { method: "DELETE" }),
+  getMessageEvidence: (messageId: number) =>
+    request<MessageEvidence>(`/api/v1/evidence/messages/${messageId}`),
   sendMessage: (id: number, content: string) =>
     request<MessageWriteResult>(`/api/v1/conversations/${id}/messages`, {
       method: "POST",
