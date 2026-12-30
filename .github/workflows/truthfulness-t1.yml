@@ -1,0 +1,123 @@
+name: truthfulness-t1
+
+on:
+  push:
+    branches:
+      - work/truthfulness-t1-impl
+  workflow_dispatch:
+
+concurrency:
+  group: truthfulness-t1-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  backend:
+    name: backend T1 (unit / api / migration / full)
+    runs-on: ubuntu-22.04
+    services:
+      postgres:
+        image: postgres:14
+        env:
+          POSTGRES_USER: yanai
+          POSTGRES_PASSWORD: change_this_local_password
+          POSTGRES_DB: yanai_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U yanai -d yanai_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      DATABASE_URL: postgresql+psycopg://yanai:change_this_local_password@127.0.0.1:5432/yanai_test
+      TEST_DATABASE_URL: postgresql+psycopg://yanai:change_this_local_password@127.0.0.1:5432/yanai_test
+      SECRET_KEY: ci-secret-key-0123456789abcdef0123456789
+      ENVIRONMENT: development
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Record commit under test
+        run: |
+          echo "commit=$(git rev-parse HEAD)" | tee commit.txt
+          echo "short=$(git rev-parse --short HEAD)" >> commit.txt
+          cat commit.txt
+
+      - name: Install dependencies
+        working-directory: backend
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt -r requirements-dev.txt
+
+      - name: T1 unit tests
+        working-directory: backend
+        run: |
+          python -m pytest tests/test_phase9_truthfulness_unit.py -q 2>&1 | tee ../evidence/ci-t1-unit.log
+          test ${PIPESTATUS[0]} -eq 0
+
+      - name: T1 API tests
+        working-directory: backend
+        run: |
+          python -m pytest tests/test_phase9_truthfulness_api.py -q 2>&1 | tee ../evidence/ci-t1-api.log
+          test ${PIPESTATUS[0]} -eq 0
+
+      - name: Migration tests + real downgrade/upgrade
+        working-directory: backend
+        run: |
+          set -e
+          python -m pytest tests/test_phase9_truthfulness_migration.py -q 2>&1 | tee ../evidence/ci-t1-migration.log
+          alembic downgrade base 2>&1 | tee ../evidence/ci-alembic-downgrade.log
+          alembic current 2>&1 | tee ../evidence/ci-alembic-current-after-downgrade.log
+          alembic upgrade head 2>&1 | tee ../evidence/ci-alembic-upgrade.log
+          alembic current 2>&1 | tee ../evidence/ci-alembic-current-after-upgrade.log
+
+      - name: Backend full regression
+        working-directory: backend
+        run: |
+          python -m pytest tests -q 2>&1 | tee ../evidence/ci-backend-full.log
+          test ${PIPESTATUS[0]} -eq 0
+
+      - name: Upload raw logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: t1-backend-logs
+          path: evidence/ci-*.log
+
+  frontend:
+    name: frontend T1 (tsc / next build)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        working-directory: frontend
+        run: npm ci --no-audit --no-fund
+
+      - name: TypeScript check
+        working-directory: frontend
+        run: npx tsc --noEmit 2>&1 | tee ../evidence/ci-frontend-tsc.log
+
+      - name: Next.js production build
+        working-directory: frontend
+        run: npx next build 2>&1 | tee ../evidence/ci-frontend-build.log
+
+      - name: Upload raw logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: t1-frontend-logs
+          path: evidence/ci-frontend-*.log
