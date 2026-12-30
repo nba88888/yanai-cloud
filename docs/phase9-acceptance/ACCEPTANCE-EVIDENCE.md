@@ -56,7 +56,12 @@
 
 此前状态（补证前）：`actions/runs?branch=phase9/free-models` → `total_count=0`；被测提交 `f169a1f1` 处 `.github/workflows` 目录不存在（Contents API 404、`git ls-tree` 0 个文件）、`check-runs` total=0。证据见 `evidence/phase9-acceptance/ci-status-evidence.txt`。
 
-为此本次新增 `.github/workflows/phase9-free-models.yml`（只跑测试，不部署；不触碰业务代码），推送后由 Actions 在本分支真实运行：backend（PostgreSQL 14 服务容器 + pytest 全量）、frontend（npm ci + tsc + next build）。运行链接与结果见提交后回复与 Actions 页面。
+为此本次新增 `.github/workflows/phase9-free-models.yml`（只跑测试，不部署；不触碰业务代码），推送后 Actions 在本分支真实运行。
+
+被测 SHA `450c13513977d428160b71c8720c2f103b598f6c` 的真实运行：
+- run 52658143587 → success（https://github.com/nba88888/yanai-cloud/actions/runs/52658143587）
+- backend job success（https://github.com/nba88888/yanai-cloud/actions/runs/52658143587/job/162959495351），日志：`106 passed, 6 warnings in 53.35s`
+- frontend job success（https://github.com/nba88888/yanai-cloud/actions/runs/52658143587/job/162959495020），日志：`✓ Compiled successfully`（tsc + next build）
 
 ## 5. 本轮实跑命令与结果
 
