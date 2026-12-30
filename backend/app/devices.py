@@ -7,11 +7,14 @@
 - 执行有截止时间：超时未回执的只读任务自动重排队（最多 3 次），写类与破坏性任务绝不自动重试，
   避免同一副作用被执行两次；
 - 设备令牌与配对码都只存 SHA-256，明文只在签发那一次出现；
-- 设备被撤销后，令牌立即失效，未执行的任务随之取消。
+- 设备被撤销后，令牌立即失效，未执行的任务随之取消；
+- 命令任务不接受任意命令行：云端只放行 COMMAND_CATALOG 里的命令名 + 参数模式，
+  危险命令还要求设备声明 dangerous_command 能力，否则云端直接拒发（设备端仍需再查自己的白名单）。
 """
 
 import hashlib
 import json
+import re
 import secrets
 from datetime import datetime, timedelta, timezone
 
@@ -67,6 +70,91 @@ TASK_KINDS: dict[str, dict] = {
     },
 }
 
+# ---- 命令白名单：命令名 + 参数模式 ----
+# 云端只放行这里列出的命令。args_pattern 用整串匹配，禁止管道/重定向/串联等 shell 元字符。
+# tier: read（只读，但仍需用户审批）/ dangerous（危险，需设备声明 capability + 单独确认）
+COMMAND_CATALOG: dict[str, dict] = {
+    "whoami": {"tier": "read", "args_pattern": r"", "desc": "当前登录用户"},
+    "hostname": {"tier": "read", "args_pattern": r"", "desc": "主机名"},
+    "ver": {"tier": "read", "args_pattern": r"", "desc": "Windows 版本"},
+    "systeminfo": {"tier": "read", "args_pattern": r"", "desc": "系统概况"},
+    "ipconfig": {"tier": "read", "args_pattern": r"(/all)?", "desc": "网络配置"},
+    "tasklist": {"tier": "read", "args_pattern": r"(/fo (table|csv|list))?", "desc": "进程列表"},
+    "dir": {
+        "tier": "read",
+        "args_pattern": r'(("[^"]{1,250}")|([A-Za-z]:\\[^|&;<>^%\r\n]{0,240})|())',
+        "desc": "列目录",
+    },
+    "type": {
+        "tier": "read",
+        "args_pattern": r'("[^"]{1,250}")|([A-Za-z]:\\[^|&;<>^%\r\n]{0,240})',
+        "desc": "查看文本文件",
+    },
+    "python": {"tier": "read", "args_pattern": r"(--version|-V)", "desc": "Python 版本"},
+    # 危险命令：必须在设备 capabilities 里显式声明 dangerous_command，且审批时 confirm=true
+    "shutdown": {"tier": "dangerous", "args_pattern": r"(/s)?( ?/t [0-9]{1,5})?", "desc": "关机"},
+    "taskkill": {
+        "tier": "dangerous",
+        "args_pattern": r"(/pid [0-9]{1,6})?( ?/im [A-Za-z0-9_.-]{1,64})?( ?/f)?",
+        "desc": "结束进程",
+    },
+    "net": {"tier": "dangerous", "args_pattern": r"(user|stop|start) [A-Za-z0-9_. -]{1,40}", "desc": "账户/服务"},
+    "reg": {"tier": "dangerous", "args_pattern": r"(add|delete|query) [A-Za-z0-9_\\. -]{1,120}", "desc": "注册表"},
+    "sc": {"tier": "dangerous", "args_pattern": r"(stop|start|query) [A-Za-z0-9_.-]{1,64}", "desc": "服务控制"},
+    "del": {"tier": "dangerous", "args_pattern": r'("[^"]{1,250}")|([A-Za-z]:\\[^|&;<>^%\r\n]{0,240})', "desc": "删除文件"},
+    "rmdir": {"tier": "dangerous", "args_pattern": r'("[^"]{1,250}")|([A-Za-z]:\\[^|&;<>^%\r\n]{0,240})', "desc": "删除目录"},
+    "format": {"tier": "dangerous", "args_pattern": r"[A-Za-z]:( ?/q)?", "desc": "格式化"},
+    "diskpart": {"tier": "dangerous", "args_pattern": r"", "desc": "磁盘分区"},
+    "powershell": {"tier": "dangerous", "args_pattern": r"[A-Za-z0-9_.\\: -]{1,160}", "desc": "PowerShell"},
+    "cmd": {"tier": "dangerous", "args_pattern": r"[A-Za-z0-9_.\\: -]{1,160}", "desc": "cmd"},
+    "wmic": {"tier": "dangerous", "args_pattern": r"[A-Za-z0-9_.\\: -]{1,160}", "desc": "WMI"},
+    "schtasks": {"tier": "dangerous", "args_pattern": r"[A-Za-z0-9_.\\: /-]{1,160}", "desc": "计划任务"},
+    "bcdedit": {"tier": "dangerous", "args_pattern": r"[A-Za-z0-9_. /-]{1,160}", "desc": "启动配置"},
+    "netsh": {"tier": "dangerous", "args_pattern": r"[A-Za-z0-9_. /-]{1,160}", "desc": "网络配置"},
+}
+DANGEROUS_CAPABILITY = "dangerous_command"
+MAX_COMMAND_CHARS = 260
+
+
+def validate_command(raw: str, device_capabilities: list[str] | None = None) -> tuple[str, str]:
+    """校验命令名与参数，返回 (risk, 规范化命令)。不在白名单、参数不合规、危险命令未获能力声明一律拒绝。"""
+    text_value = (raw or "").strip()
+    if not text_value:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "缺少必填字段：command")
+    if len(text_value) > MAX_COMMAND_CHARS:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "命令过长")
+    if "\n" in text_value or "\r" in text_value:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "命令不能包含换行")
+    name, _, rest = text_value.partition(" ")
+    name_l = name.lower()
+    spec = COMMAND_CATALOG.get(name_l)
+    if spec is None:
+        allowed = "、".join(sorted(COMMAND_CATALOG))
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            f"命令不在云端白名单内：{name_l[:32]}；当前只放行 {allowed}",
+        )
+    args = rest.strip()
+    if not re.fullmatch(spec["args_pattern"], args):
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            f"命令参数不符合白名单模式：{name_l} {args[:80]}",
+        )
+    if spec["tier"] == "dangerous":
+        caps = [str(c) for c in (device_capabilities or [])]
+        if DANGEROUS_CAPABILITY not in caps:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_ENTITY,
+                f"设备未声明 {DANGEROUS_CAPABILITY} 能力，云端拒绝下发危险命令",
+            )
+        risk = "destructive"
+    else:
+        # 命令一律至少需要审批：即使命令本身只读，也不允许未经用户授权就执行
+        risk = "write"
+    normalized = name_l if not args else f"{name_l} {args}"
+    return risk, normalized
+
+
 PAIR_CODE_TTL_MINUTES = 10
 APPROVAL_TTL_MINUTES = 30          # 待审批任务超过这个时间自动作废，不能"攒着以后批准"
 DEFAULT_TASK_TIMEOUT_S = 120
@@ -121,8 +209,16 @@ def pair_fingerprint(code: str) -> str:
 
 # ---------------- 指令校验 ----------------
 
-def validate_task(kind: str, payload: dict) -> tuple[str, dict]:
-    """校验指令类别与 payload，返回 (risk, 规范化后的 payload)。"""
+def validate_task(
+    kind: str,
+    payload: dict,
+    device_capabilities: list[str] | None = None,
+) -> tuple[str, dict]:
+    """校验指令类别与 payload，返回 (risk, 规范化后的 payload)。
+
+    kind=command 时不接受任意命令行：只按 COMMAND_CATALOG 放行命令名与参数模式，
+    危险命令还要求设备声明 dangerous_command 能力。
+    """
     spec = TASK_KINDS.get(kind)
     if spec is None:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"未知指令类别：{kind}")
@@ -134,6 +230,11 @@ def validate_task(kind: str, payload: dict) -> tuple[str, dict]:
         if not isinstance(value, str) or not value.strip():
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"缺少必填字段：{field}")
         cleaned[field] = value.strip()
+    risk = spec["risk"]
+    if kind == "command":
+        risk, normalized = validate_command(cleaned["command"], device_capabilities)
+        cleaned["command"] = normalized
+        cleaned["command_name"] = normalized.split(" ", 1)[0]
     # 只保留白名单字段与少量通用字段，其余一律丢弃，避免夹带未知指令
     if isinstance(payload.get("timeout_s"), (int, str)) and not isinstance(payload.get("timeout_s"), bool):
         try:
@@ -146,7 +247,7 @@ def validate_task(kind: str, payload: dict) -> tuple[str, dict]:
     raw = json.dumps(cleaned, ensure_ascii=False)
     if len(raw.encode("utf-8")) > MAX_PAYLOAD_BYTES:
         raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "payload 过大")
-    return spec["risk"], cleaned
+    return risk, cleaned
 
 
 def task_payload_dict(task: DeviceTask) -> dict:
@@ -244,6 +345,35 @@ def task_timeout_s(task: DeviceTask) -> int:
     return max(MIN_TASK_TIMEOUT_S, min(MAX_TASK_TIMEOUT_S, value))
 
 
+def finalize_timeout(task: DeviceTask, now: datetime | None = None) -> str:
+    """把一条超时任务按规则收尾：只读且没超次数 → 重排队；否则失败。返回收尾后的状态。"""
+    now = now or datetime.now(timezone.utc)
+    attempts = task.attempts or 0
+    if task.risk == "read" and attempts < MAX_READ_ATTEMPTS:
+        task.status = "queued"
+        task.queued_at = now
+        task.started_at = None
+        task.deadline_at = None
+        task.error = f"第 {attempts} 次执行超时（{task_timeout_s(task)} 秒无回执），已重新排队"
+        return task.status
+    task.status = "failed"
+    task.finished_at = now
+    task.deadline_at = None
+    task.error = (
+        f"执行超时：{task_timeout_s(task)} 秒内没有收到设备回执"
+        if task.risk == "read"
+        else f"执行超时：{task_timeout_s(task)} 秒内没有收到设备回执；写类任务不会自动重试，请先确认设备端状态再重新发起"
+    )
+    return task.status
+
+
+def locked_device(db: Session, device_id: int) -> DeviceAgent | None:
+    """在当前事务里锁住设备行，作为"领取 / 审批 / 撤销"的串行化点。"""
+    return db.execute(
+        select(DeviceAgent).where(DeviceAgent.id == device_id).with_for_update()
+    ).scalar_one_or_none()
+
+
 def _expire_stale_approvals(db: Session, user_id: int | None = None) -> int:
     """待审批超时的任务直接作废，不给"过几天再点批准"留窗口。"""
     stmt = select(DeviceTask).where(DeviceTask.status == "pending_approval")
@@ -282,23 +412,10 @@ def reap_stale_tasks(db: Session, *, device_id: int | None = None, user_id: int 
             deadline = started + timedelta(seconds=task_timeout_s(task))
         if deadline > now:
             continue
-        attempts = task.attempts or 0
-        if task.risk == "read" and attempts < MAX_READ_ATTEMPTS:
-            task.status = "queued"
-            task.queued_at = now
-            task.started_at = None
-            task.deadline_at = None
-            task.error = f"第 {attempts} 次执行超时（{task_timeout_s(task)} 秒无回执），已重新排队"
+        state = finalize_timeout(task, now)
+        if state == "queued":
             requeued += 1
         else:
-            task.status = "failed"
-            task.finished_at = now
-            task.deadline_at = None
-            task.error = (
-                f"执行超时：{task_timeout_s(task)} 秒内没有收到设备回执"
-                if task.risk == "read"
-                else f"执行超时：{task_timeout_s(task)} 秒内没有收到设备回执；写类任务不会自动重试，请先确认设备端状态再重新发起"
-            )
             failed += 1
     if requeued or failed:
         db.commit()
@@ -307,8 +424,16 @@ def reap_stale_tasks(db: Session, *, device_id: int | None = None, user_id: int 
 
 # ---------------- 队列操作 ----------------
 
-def claim_next_task(db: Session, device: DeviceAgent) -> DeviceTask | None:
-    """设备端领取一条已排队任务；用 SKIP LOCKED 保证同一任务只会被领一次。"""
+def claim_next_task(db: Session, device: DeviceAgent) -> tuple[DeviceTask | None, str | None]:
+    """设备端领取一条已排队任务。
+
+    返回 (task, 拒绝原因)。为了和"撤销设备"打成串行：
+    先锁设备行并复查 revoked_at，再锁任务行；撤销先拿到锁时这里直接拒绝，不会再领到任务。
+    """
+    locked = locked_device(db, device.id)
+    if locked is None or locked.revoked_at is not None:
+        db.commit()
+        return None, "设备已撤销" if locked is not None else "设备不存在"
     uid = db.execute(
         text(
             "SELECT task_uid FROM device_tasks "
@@ -319,8 +444,13 @@ def claim_next_task(db: Session, device: DeviceAgent) -> DeviceTask | None:
     ).scalar()
     if not uid:
         db.commit()
-        return None
-    task = db.execute(select(DeviceTask).where(DeviceTask.task_uid == uid)).scalar_one()
+        return None, None
+    task = db.execute(
+        select(DeviceTask).where(DeviceTask.task_uid == uid).with_for_update()
+    ).scalar_one()
+    if task.status != "queued":
+        db.commit()
+        return None, None
     started = datetime.now(timezone.utc)
     task.status = "running"
     task.started_at = started
@@ -328,16 +458,18 @@ def claim_next_task(db: Session, device: DeviceAgent) -> DeviceTask | None:
     task.deadline_at = started + timedelta(seconds=task_timeout_s(task))
     db.commit()
     db.refresh(task)
-    return task
+    return task, None
 
 
 def cancel_queued_for_device(db: Session, device_id: int, reason: str) -> int:
     """设备撤销时，把还没执行的任务统一取消。"""
     rows = db.execute(
-        select(DeviceTask).where(
+        select(DeviceTask)
+        .where(
             DeviceTask.device_id == device_id,
             DeviceTask.status.in_(("pending_approval", "queued", "running")),
         )
+        .with_for_update()
     ).scalars().all()
     for row in rows:
         row.status = "canceled"

@@ -146,6 +146,53 @@ RUNK=$(echo "$HB" | jget 'len(d["running"])')
 [ "$RUNK" -ge 0 ] 2>/dev/null && ok "心跳返回执行中任务清单" || bad "心跳结构" "$HB"
 
 echo
+# 17. 命令白名单与审批门（在撤销设备之前执行）
+CMDBAD=$(curl -s -o /dev/null -w '%{http_code}' -b "$C1" -X POST -H 'Content-Type: application/json' \
+  -H "X-CSRF-Token: $T1" -d '{"kind":"command","payload":{"command":"rm -rf /"}}' "$BASE/api/v1/devices/$DEV/tasks")
+check "白名单外命令 422" "$CMDBAD" "422"
+CMDDANGER=$(curl -s -o /dev/null -w '%{http_code}' -b "$C1" -X POST -H 'Content-Type: application/json' \
+  -H "X-CSRF-Token: $T1" -d '{"kind":"command","payload":{"command":"del C:\\tmp\\p8.txt"}}' "$BASE/api/v1/devices/$DEV/tasks")
+check "未声明能力的危险命令 422" "$CMDDANGER" "422"
+CMDMETA=$(curl -s -o /dev/null -w '%{http_code}' -b "$C1" -X POST -H 'Content-Type: application/json' \
+  -H "X-CSRF-Token: $T1" -d '{"kind":"command","payload":{"command":"dir C:\\tmp | more"}}' "$BASE/api/v1/devices/$DEV/tasks")
+check "命令含管道元字符 422" "$CMDMETA" "422"
+CMDTOO=$(python3 - <<EOF
+print("x"*280)
+EOF
+)
+CMDLONG=$(curl -s -o /dev/null -w '%{http_code}' -b "$C1" -X POST -H 'Content-Type: application/json' \
+  -H "X-CSRF-Token: $T1" -d "{\"kind\":\"command\",\"payload\":{\"command\":\"whoami $CMDTOO\"}}" "$BASE/api/v1/devices/$DEV/tasks")
+check "超长命令 422" "$CMDLONG" "422"
+CMDT=$(curl -s -b "$C1" -X POST -H 'Content-Type: application/json' -H "X-CSRF-Token: $T1" \
+  -d '{"kind":"command","payload":{"command":"whoami"}}' "$BASE/api/v1/devices/$DEV/tasks")
+CMDUID=$(echo "$CMDT" | jget 'd["task_uid"]'); CMDRISK=$(echo "$CMDT" | jget 'd["risk"]'); CMDST=$(echo "$CMDT" | jget 'd["status"]')
+check "白名单只读命令标记为写操作" "$CMDRISK" "write"
+check "白名单只读命令也要审批" "$CMDST" "pending_approval"
+CMDCLAIM=$(curl -s -X POST -H "$AUTH" "$BASE/api/v1/agent/claim" | jget 'd["task"]["task_uid"]')
+if [ "$CMDCLAIM" = "$CMDUID" ]; then
+  bad "未批准的只读命令领不到" "没批准却把 $CMDUID 领走了"
+else
+  ok "未批准的只读命令领不到（队列里其他任务照常）"
+fi
+
+# 18. 迟到回执必须被拒（deadline 已过的任务不能落库）
+LATE=$(curl -s -b "$C1" -X POST -H 'Content-Type: application/json' -H "X-CSRF-Token: $T1" \
+  -d '{"kind":"env","payload":{"timeout_s":5}}' "$BASE/api/v1/devices/$DEV/tasks")
+LUID=$(echo "$LATE" | jget 'd["task_uid"]')
+LCLAIM=$(curl -s -X POST -H "$AUTH" "$BASE/api/v1/agent/claim" | jget 'd["task"]["task_uid"]')
+check "领取超时用例任务" "$LCLAIM" "$LUID"
+sleep 7
+LRES=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "$AUTH" -H 'Content-Type: application/json' \
+  -d '{"status":"succeeded","output":"late"}' "$BASE/api/v1/agent/tasks/$LUID/result")
+check "迟到回执被拒 409" "$LRES" "409"
+LDETAIL=$(curl -s -b "$C1" "$BASE/api/v1/devices/tasks/$LUID")
+LDST=$(echo "$LDETAIL" | jget 'd["status"]')
+if [ "$LDST" = "queued" ] || [ "$LDST" = "failed" ]; then
+  ok "迟到回执后任务按超时规则收尾（$LDST）"
+else
+  bad "迟到回执后任务状态" "期望 queued 或 failed 实得 $LDST"
+fi
+
 # 14. 撤销设备 → 令牌立即失效
 RV=$(curl -s -o /dev/null -w '%{http_code}' -X DELETE -b "$C1" -H "X-CSRF-Token: $T1" "$BASE/api/v1/devices/$DEV")
 check "撤销设备 200" "$RV" "200"

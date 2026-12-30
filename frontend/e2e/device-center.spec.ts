@@ -10,7 +10,11 @@ test.describe("设备任务中心 · 桌面", () => {
 
     await expect(page.getByRole("heading", { name: "Windows 电脑助手" })).toBeVisible();
     await expect(page.locator(".devStats .statCard").first()).toContainText("0");
-    await expect(page.locator(".cardHint").first()).toContainText("还没有任何设备接入");
+    await expect(page.locator(".cardHint").filter({ hasText: "还没有任何设备接入" })).toBeVisible();
+    // 必须如实标注 Bridge 未接入，不能让人以为现在就能远程控制电脑
+    await expect(page.getByTestId("bridge-disclaimer")).toContainText("Windows Bridge");
+    await expect(page.getByTestId("bridge-disclaimer")).toContainText("尚未接入");
+    await expect(page.getByTestId("bridge-disclaimer")).toContainText("还不能远程控制电脑");
     await expect(page.locator(".devItem")).toHaveCount(0);
     await expect(page.locator(".taskRow")).toHaveCount(0);
   });

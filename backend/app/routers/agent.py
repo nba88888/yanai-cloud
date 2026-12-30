@@ -186,7 +186,9 @@ def claim(request: Request, device: DeviceAgent = CurrentDevice):
     db = SessionLocal()
     try:
         svc.reap_stale_tasks(db, device_id=device.id)
-        task = svc.claim_next_task(db, device)
+        task, blocked = svc.claim_next_task(db, device)
+        if blocked is not None:
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "设备令牌无效或已被撤销")
         if task is None:
             return {"task": None}
         log_event(db, "device.task_claimed", request, device.user_id,
@@ -203,11 +205,26 @@ def submit_result(task_uid: str, payload: DeviceTaskResultIn, request: Request,
                   device: DeviceAgent = CurrentDevice):
     db = SessionLocal()
     try:
-        task = db.execute(select(DeviceTask).where(DeviceTask.task_uid == task_uid)).scalar_one_or_none()
+        # 行锁 + 事务内复查：并发回执里只有一个能拿到锁并把任务写成终态，其余一律 409；
+        # deadline 也在同一事务里判断，过期回执不落库、直接按超时收尾。
+        task = db.execute(
+            select(DeviceTask).where(DeviceTask.task_uid == task_uid).with_for_update()
+        ).scalar_one_or_none()
         if task is None or task.device_id != device.id:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "任务不存在")
         if task.status != "running":
             raise HTTPException(status.HTTP_409_CONFLICT, f"任务当前状态 {task.status} 不能回传结果")
+        now = _now()
+        deadline = svc._aware(task.deadline_at)
+        if deadline is not None and deadline <= now:
+            state = svc.finalize_timeout(task, now)
+            db.commit()
+            log_event(db, "device.task_result_rejected_late", request, device.user_id,
+                      f"task={task.task_uid} state={state} deadline={deadline.isoformat()}")
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                "回执已超过截止时间，结果未被接收；任务已按超时规则处理",
+            )
         task.status = payload.status
         task.result = (payload.result or "")[: svc.MAX_RESULT_CHARS] or None
         task.error = (payload.error or "")[:2000] or None
@@ -215,7 +232,7 @@ def submit_result(task_uid: str, payload: DeviceTaskResultIn, request: Request,
             # 成功后清掉上一轮重试留下的超时说明，避免用户看到过期告警
             task.error = None
         task.exit_code = payload.exit_code
-        task.finished_at = _now()
+        task.finished_at = now
         task.deadline_at = None
         db.commit()
         log_event(db, "device.task_result", request, device.user_id,

@@ -11,6 +11,21 @@
 - 写类指令不会自动执行：平台先把它挂在 `pending_approval`，账号本人在网页点"批准"才进队列。
 - 平台只存设备令牌的 SHA-256；令牌明文只在注册响应里出现一次，泄漏后可用 `token/rotate` 立即换掉。
 - 每条任务都有回执截止时间：超时未回执的只读任务自动重排队（最多 3 次），写类任务只判失败、不自动重试。
+- 命令执行走云端白名单：`command` 只接受目录内的命令名与参数模式（见第 6 节），
+  命令行里的 `| & ; < > ^ %`、换行、超长参数一律 422；危险命令还要求设备声明 `dangerous_command` 能力。
+
+### 1.1 云端协议已完成，Windows Bridge 尚未接入
+
+这两件事必须分开看，不能互相代替：
+
+| 层面 | 状态 | 依据 |
+|---|---|---|
+| 云端协议（配对、令牌、队列、审批、回执、超时、审计） | **已完成**，有真实 HTTP 与并发测试 | `backend/tests/test_phase8*.py`、`tools/api-tests/phase8.sh` |
+| Windows Bridge 设备端程序（在你电脑上真执行命令） | **尚未接入** | 本机 YAN AI Bridge 未实现设备令牌层（见第 9 节） |
+
+因此在 Bridge 接上之前，「Windows 电脑助手」只能完成"配对 + 下发 + 审批 + 回执"的协议闭环，
+**不能真正远程控制电脑**。网页和设备列表里显示的"在线"只表示设备端在按协议发心跳，
+不代表 Bridge 能执行任务；任务要真的跑起来，必须先有设备端程序按本协议实现 5 个接口。
 
 ## 2. 配对（一次性）
 
@@ -90,7 +105,7 @@ Authorization: Bearer yand_<旧令牌>
 | `env` | 查询环境（主机名/系统/内存/磁盘） | read | 否 | — |
 | `read_file` | 读文本文件（≤64KB） | read | 否 | `path` |
 | `list_dir` | 列目录（≤200 条） | read | 否 | `path` |
-| `command` | 执行命令 | write | **是** | `command` |
+| `command` | 执行白名单内命令 | write / destructive | **是** | `command` |
 | `write_file` | 写文本文件 | write | **是** | `path`,`content` |
 | `delete_file` | 删除文件 | destructive | **是（还要单独确认）** | `path` |
 | `publish` | 发布结果（如写 Issue） | destructive | **是（还要单独确认）** | `target`,`summary` |
@@ -101,6 +116,22 @@ Authorization: Bearer yand_<旧令牌>
 
 平台只把白名单字段放进 payload，多余字段（例如 `{"run":"rm -rf /"}`）会被丢弃；
 payload 超过 16KB 直接 413。
+
+### 6.1 命令白名单（云端强制，不依赖设备端自觉）
+
+`command` 不是"任意命令行"，云端只放行下面目录里的命令名，参数必须整串匹配对应模式：
+
+| 档位 | 命令 | 说明 |
+|---|---|---|
+| read（只读） | `whoami` `hostname` `ver` `systeminfo` `ipconfig` `tasklist` `dir` `type` `python` | 参数只允许 `/all`、`/fo csv` 这类固定形式或单个绝对路径 |
+| dangerous（危险） | `shutdown` `taskkill` `net` `reg` `sc` `del` `rmdir` `format` `diskpart` `powershell` `cmd` `wmic` `schtasks` `bcdedit` `netsh` | 必须设备注册时声明 `capabilities` 含 `dangerous_command`，且审批带 `confirm=true` |
+
+- 命令名为空、超过 260 字符、含换行或 `| & ; < > ^ %` 元字符 → 422。
+- 命令名不在目录内 → 422「命令不在云端白名单内」。
+- 危险命令但设备没声明 `dangerous_command` → 422「设备未声明 dangerous_command 能力」。
+- 即使落在 read 档，`command` 任务的风险等级也统一按 `write` 处理，**必须用户批准**才下发；
+  这样"只读命令"也不会绕过审批门静默执行。
+- 规范化后的 `payload.command` 会写回库，并附带 `command_name` 字段，便于审计与前端展示。
 
 ## 7. 状态机
 
@@ -120,6 +151,9 @@ payload 超过 16KB 直接 413。
 
 - 设备端只认 `Authorization: Bearer yand_...`，不碰用户 Cookie，因此这些接口不做 CSRF 双提交。
 - 令牌错误、设备已撤销、令牌前缀不对，一律 401，不区分原因。
+- 领取任务、审批、撤销、下发、回执都在数据库事务内对设备行/任务行加 `FOR UPDATE`，
+  加锁顺序统一为「设备行 → 任务行」：撤销先拿到锁时领取直接 401、审批直接 409，
+  不会出现"撤销后又被领走一条"或并发回执都成功的情况。
 - 用户侧接口（`/api/v1/devices*`）走网页会话，按 `user_id` 过滤，越权一律 404。
 
 ## 9. 现有 Windows 端如何接上

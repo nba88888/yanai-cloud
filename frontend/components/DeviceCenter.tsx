@@ -189,6 +189,11 @@ export default function DeviceCenter({ open, onAuthError, onToast }: Props) {
             待审批超过 {data?.approval_ttl_minutes ?? 30} 分钟会自动作废；只读任务超时最多自动重排{" "}
             {data?.max_read_attempts ?? 3} 次，写类任务不自动重试。下面的数字全部来自 device_tasks 表。
           </p>
+          <p className="cardHint" data-testid="bridge-disclaimer">
+            当前状态：云端协议已完成（配对、令牌、队列、审批、回执、审计都可实际运行）；
+            Windows Bridge 设备端程序尚未接入，所以这里现在还不能远程控制电脑 ——
+            只有你本机运行了设备端程序、设备显示在线之后，指令才会真的执行。
+          </p>
         </div>
         <button className="secondaryButton" style={{ maxWidth: 140 }} onClick={() => void load()}>
           <RefreshCw size={14} /> 刷新
@@ -207,6 +212,11 @@ export default function DeviceCenter({ open, onAuthError, onToast }: Props) {
       <div className="grid2">
         <div className="card">
           <div className="cardHead"><Monitor size={15} /><b>设备</b></div>
+          <p className="cardHint">
+            命令任务只接受云端白名单内的命令（whoami / dir / tasklist 等只读命令，
+            以及需要设备声明 dangerous_command 能力才能下发的危险命令），命令行里的
+            管道、重定向、变量都无法提交；白名单内的只读命令同样需要你批准。
+          </p>
           {loading && tasks.length === 0 && <div className="loadingRow"><Loader2 size={14} className="spin" /> 正在读取…</div>}
           {!loading && activeDevices.length === 0 && (
             <p className="cardHint">
