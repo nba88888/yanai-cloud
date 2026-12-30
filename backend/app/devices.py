@@ -2,7 +2,10 @@
 
 设计原则（与 Bucket 的权限分级一致）：
 - 只读指令（查询环境、读文件、列目录）直接进队列；
-- 写类指令（执行命令、写文件、删文件、发布）必须由账号本人在网页上显式审批后才进队列；
+- 写类指令（执行命令、写文件）必须由账号本人在网页上显式审批后才进队列；
+- 破坏性指令（删文件、发布）除审批外还要单独确认（confirm=true），不能"顺手点一下"；
+- 执行有截止时间：超时未回执的只读任务自动重排队（最多 3 次），写类与破坏性任务绝不自动重试，
+  避免同一副作用被执行两次；
 - 设备令牌与配对码都只存 SHA-256，明文只在签发那一次出现；
 - 设备被撤销后，令牌立即失效，未执行的任务随之取消。
 """
@@ -52,23 +55,29 @@ TASK_KINDS: dict[str, dict] = {
     },
     "delete_file": {
         "label": "删除文件",
-        "risk": "write",
+        "risk": "destructive",
         "required": ["path"],
-        "desc": "删除一个文件，必须审批",
+        "desc": "删除一个文件，必须审批并单独确认（不可恢复）",
     },
     "publish": {
         "label": "发布任务",
-        "risk": "write",
+        "risk": "destructive",
         "required": ["target", "summary"],
         "desc": "把结果发布到指定位置（例如仓库 issue），必须审批",
     },
 }
 
 PAIR_CODE_TTL_MINUTES = 10
+APPROVAL_TTL_MINUTES = 30          # 待审批任务超过这个时间自动作废，不能"攒着以后批准"
+DEFAULT_TASK_TIMEOUT_S = 120
+MIN_TASK_TIMEOUT_S = 5
+MAX_TASK_TIMEOUT_S = 900
+MAX_READ_ATTEMPTS = 3              # 只读任务超时后最多重排队 3 次（含首跑共 3 次）
 PAIR_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # 去掉易混的 I/O/0/1
 DEVICE_ONLINE_WINDOW_SECONDS = 120
 MAX_PAYLOAD_BYTES = 16 * 1024
 MAX_RESULT_CHARS = 100_000
+RISK_LABELS = {"read": "只读", "write": "写入", "destructive": "破坏性"}
 AGENT_TOKEN_PREFIX = "yand_"
 
 STATUS_LABELS = {
@@ -126,9 +135,14 @@ def validate_task(kind: str, payload: dict) -> tuple[str, dict]:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"缺少必填字段：{field}")
         cleaned[field] = value.strip()
     # 只保留白名单字段与少量通用字段，其余一律丢弃，避免夹带未知指令
-    for extra in ("timeout_s", "note"):
-        if extra in payload and isinstance(payload[extra], (int, str)):
-            cleaned[extra] = payload[extra]
+    if isinstance(payload.get("timeout_s"), (int, str)) and not isinstance(payload.get("timeout_s"), bool):
+        try:
+            timeout_s = int(str(payload["timeout_s"]).strip())
+        except (TypeError, ValueError):
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "timeout_s 必须是整数秒")
+        cleaned["timeout_s"] = max(MIN_TASK_TIMEOUT_S, min(MAX_TASK_TIMEOUT_S, timeout_s))
+    if isinstance(payload.get("note"), str):
+        cleaned["note"] = payload["note"][:255]
     raw = json.dumps(cleaned, ensure_ascii=False)
     if len(raw.encode("utf-8")) > MAX_PAYLOAD_BYTES:
         raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "payload 过大")
@@ -181,6 +195,7 @@ def task_out(task: DeviceTask) -> dict:
         "title": task.title,
         "payload": task_payload_dict(task),
         "risk": task.risk,
+        "risk_label": RISK_LABELS.get(task.risk, task.risk),
         "status": task.status,
         "status_label": STATUS_LABELS.get(task.status, task.status),
         "needs_approval": task.status == "pending_approval",
@@ -188,11 +203,106 @@ def task_out(task: DeviceTask) -> dict:
         "error": task.error,
         "exit_code": task.exit_code,
         "approval_note": task.approval_note,
+        "attempts": task.attempts or 0,
+        "deadline_at": task.deadline_at,
+        "approval_expires_at": approval_deadline(task),
         "created_at": task.created_at,
         "approved_at": task.approved_at,
         "started_at": task.started_at,
         "finished_at": task.finished_at,
     }
+
+
+# ---------------- 时间与超时 ----------------
+
+def _aware(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    return value if value.tzinfo is not None else value.replace(tzinfo=timezone.utc)
+
+
+def approval_deadline(task: DeviceTask) -> datetime | None:
+    """待审批任务的有效期：只有 pending_approval 才有意义。"""
+    if task.status != "pending_approval":
+        return None
+    created = _aware(task.created_at)
+    return None if created is None else created + timedelta(minutes=APPROVAL_TTL_MINUTES)
+
+
+def approval_expired(task: DeviceTask) -> bool:
+    deadline = approval_deadline(task)
+    return deadline is not None and deadline <= datetime.now(timezone.utc)
+
+
+def task_timeout_s(task: DeviceTask) -> int:
+    payload = task_payload_dict(task)
+    raw = payload.get("timeout_s")
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        value = DEFAULT_TASK_TIMEOUT_S
+    return max(MIN_TASK_TIMEOUT_S, min(MAX_TASK_TIMEOUT_S, value))
+
+
+def _expire_stale_approvals(db: Session, user_id: int | None = None) -> int:
+    """待审批超时的任务直接作废，不给"过几天再点批准"留窗口。"""
+    stmt = select(DeviceTask).where(DeviceTask.status == "pending_approval")
+    if user_id is not None:
+        stmt = stmt.where(DeviceTask.user_id == user_id)
+    rows = db.execute(stmt).scalars().all()
+    expired = [row for row in rows if approval_expired(row)]
+    for row in expired:
+        row.status = "canceled"
+        row.error = f"审批超过 {APPROVAL_TTL_MINUTES} 分钟未处理，任务已自动作废"
+        row.finished_at = datetime.now(timezone.utc)
+    if expired:
+        db.commit()
+    return len(expired)
+
+
+def reap_stale_tasks(db: Session, *, device_id: int | None = None, user_id: int | None = None) -> dict:
+    """把超时未回执的任务收掉。
+
+    - 只读任务：还没超过重试上限就重新排队（设备重连后能再领到），超过则判失败；
+    - 写类/破坏性任务：一律判失败、不自动重试，避免同一条命令被执行两次；
+    - 同时把过期的"待审批"任务作废。
+    """
+    _expire_stale_approvals(db, user_id)
+    stmt = select(DeviceTask).where(DeviceTask.status == "running")
+    if device_id is not None:
+        stmt = stmt.where(DeviceTask.device_id == device_id)
+    if user_id is not None:
+        stmt = stmt.where(DeviceTask.user_id == user_id)
+    now = datetime.now(timezone.utc)
+    requeued = failed = 0
+    for task in db.execute(stmt).scalars().all():
+        deadline = _aware(task.deadline_at)
+        if deadline is None:
+            started = _aware(task.started_at) or _aware(task.created_at) or now
+            deadline = started + timedelta(seconds=task_timeout_s(task))
+        if deadline > now:
+            continue
+        attempts = task.attempts or 0
+        if task.risk == "read" and attempts < MAX_READ_ATTEMPTS:
+            task.status = "queued"
+            task.queued_at = now
+            task.started_at = None
+            task.deadline_at = None
+            task.error = f"第 {attempts} 次执行超时（{task_timeout_s(task)} 秒无回执），已重新排队"
+            requeued += 1
+        else:
+            task.status = "failed"
+            task.finished_at = now
+            task.deadline_at = None
+            task.error = (
+                f"执行超时：{task_timeout_s(task)} 秒内没有收到设备回执"
+                if task.risk == "read"
+                else f"执行超时：{task_timeout_s(task)} 秒内没有收到设备回执；写类任务不会自动重试，请先确认设备端状态再重新发起"
+            )
+            failed += 1
+    if requeued or failed:
+        db.commit()
+    return {"requeued": requeued, "failed": failed}
 
 
 # ---------------- 队列操作 ----------------
@@ -211,8 +321,11 @@ def claim_next_task(db: Session, device: DeviceAgent) -> DeviceTask | None:
         db.commit()
         return None
     task = db.execute(select(DeviceTask).where(DeviceTask.task_uid == uid)).scalar_one()
+    started = datetime.now(timezone.utc)
     task.status = "running"
-    task.started_at = datetime.now(timezone.utc)
+    task.started_at = started
+    task.attempts = (task.attempts or 0) + 1
+    task.deadline_at = started + timedelta(seconds=task_timeout_s(task))
     db.commit()
     db.refresh(task)
     return task
@@ -223,12 +336,13 @@ def cancel_queued_for_device(db: Session, device_id: int, reason: str) -> int:
     rows = db.execute(
         select(DeviceTask).where(
             DeviceTask.device_id == device_id,
-            DeviceTask.status.in_(("pending_approval", "queued")),
+            DeviceTask.status.in_(("pending_approval", "queued", "running")),
         )
     ).scalars().all()
     for row in rows:
         row.status = "canceled"
         row.error = reason
         row.finished_at = datetime.now(timezone.utc)
+        row.deadline_at = None
     db.commit()
     return len(rows)

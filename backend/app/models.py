@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Index, String, Text, func
+from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base
@@ -312,6 +312,7 @@ class DeviceAgent(Base):
     token_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    token_rotated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
@@ -334,9 +335,11 @@ class DeviceTask(Base):
     kind: Mapped[str] = mapped_column(String(24), nullable=False)
     title: Mapped[str] = mapped_column(String(200), nullable=False, default="")
     payload: Mapped[str] = mapped_column(Text, nullable=False, default="{}")  # JSON
-    risk: Mapped[str] = mapped_column(String(8), nullable=False, default="read")  # read / write
+    risk: Mapped[str] = mapped_column(String(16), nullable=False, default="read")  # read / write / destructive
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="queued")
     # pending_approval / queued / running / succeeded / failed / canceled / rejected
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    deadline_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     result: Mapped[str | None] = mapped_column(Text, nullable=True)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     exit_code: Mapped[int | None] = mapped_column(nullable=True)

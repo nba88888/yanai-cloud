@@ -8,7 +8,7 @@ import json
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 from app import devices as svc
 from app.db import SessionLocal
@@ -57,18 +57,32 @@ def register(payload: DeviceRegisterIn, request: Request):
     db = SessionLocal()
     try:
         code_hash = svc.hash_secret(svc.normalize_pair_code(payload.code))
-        row = db.execute(select(DevicePairCode).where(DevicePairCode.code_hash == code_hash)).scalar_one_or_none()
-        if row is None:
-            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "配对码无效")
-        if row.used_at is not None:
-            raise HTTPException(status.HTTP_409_CONFLICT, "配对码已被使用")
-        expires = row.expires_at
-        if expires.tzinfo is None:
-            expires = expires.replace(tzinfo=timezone.utc)
-        if expires <= _now():
+        # 原子认领：只有把 used_at 从 NULL 改成 now() 成功的那一个请求算配对成功。
+        # 并发/重放同一配对码时，后到的请求拿不到行，直接失败，不会凭空多出一台设备。
+        claimed = db.execute(
+            text(
+                "UPDATE device_pair_codes SET used_at = now() "
+                "WHERE code_hash = :hash AND used_at IS NULL AND expires_at > now() "
+                "RETURNING user_id"
+            ),
+            {"hash": code_hash},
+        ).first()
+        if claimed is None:
+            db.rollback()
+            row = db.execute(
+                select(DevicePairCode).where(DevicePairCode.code_hash == code_hash)
+            ).scalar_one_or_none()
+            if row is None:
+                raise HTTPException(status.HTTP_401_UNAUTHORIZED, "配对码无效")
+            if row.used_at is not None:
+                log_event(db, "device.pair_code_replayed", request, row.user_id,
+                          f"fingerprint={svc.pair_fingerprint(payload.code)}")
+                raise HTTPException(status.HTTP_409_CONFLICT, "配对码已被使用")
             raise HTTPException(status.HTTP_409_CONFLICT, "配对码已过期，请在网页重新生成")
-        user = db.get(User, row.user_id)
+        user_id = int(claimed[0])
+        user = db.get(User, user_id)
         if user is None:
+            db.rollback()
             raise HTTPException(status.HTTP_401_UNAUTHORIZED, "配对码无效")
 
         token = svc.new_agent_token()
@@ -81,7 +95,6 @@ def register(payload: DeviceRegisterIn, request: Request):
             token_hash=svc.hash_secret(token),
             last_seen_at=_now(),
         )
-        row.used_at = _now()
         db.add(device)
         db.commit()
         db.refresh(device)
@@ -96,6 +109,38 @@ def register(payload: DeviceRegisterIn, request: Request):
         db.close()
 
 
+@router.post("/token/rotate")
+def rotate_token(request: Request, device: DeviceAgent = CurrentDevice):
+    """设备自轮换令牌：旧令牌立即失效，明文只在这次响应里出现。
+
+    用 token_hash 做条件更新，两个设备端同时轮换只有一个能成功，避免把令牌换成"中间态"。
+    """
+    db = SessionLocal()
+    try:
+        new_token = svc.new_agent_token()
+        res = db.execute(
+            text(
+                "UPDATE device_agents SET token_hash = :new, token_rotated_at = now() "
+                "WHERE id = :id AND token_hash = :old AND revoked_at IS NULL "
+                "RETURNING id"
+            ),
+            {"new": svc.hash_secret(new_token), "id": device.id, "old": device.token_hash},
+        ).first()
+        if res is None:
+            db.rollback()
+            raise HTTPException(status.HTTP_409_CONFLICT, "令牌已被其他会话轮换，请用当前令牌重试")
+        db.commit()
+        log_event(db, "device.token_rotated", request, device.user_id,
+                  f"device={device.id} fingerprint={svc.hash_secret(new_token)[:8]}")
+        return {
+            "device_id": device.id,
+            "device_token": new_token,
+            "note": "旧令牌已立即失效；新令牌只在本次响应里出现，请立刻替换本地保存的值",
+        }
+    finally:
+        db.close()
+
+
 @router.get("/me")
 def whoami(device: DeviceAgent = CurrentDevice):
     return svc.device_out(device)
@@ -105,22 +150,47 @@ def whoami(device: DeviceAgent = CurrentDevice):
 def heartbeat(device: DeviceAgent = CurrentDevice):
     db = SessionLocal()
     try:
-        pending = db.execute(
+        # 先把自己超时未回执的任务收掉：只读任务会重新排队，断线重连后还能再领到
+        reaped = svc.reap_stale_tasks(db, device_id=device.id)
+        queued = db.execute(
             select(DeviceTask).where(DeviceTask.device_id == device.id, DeviceTask.status == "queued")
         ).scalars().all()
-        return {"ok": True, "queued": len(pending), "server_time": _now()}
+        running = db.execute(
+            select(DeviceTask).where(DeviceTask.device_id == device.id, DeviceTask.status == "running")
+        ).scalars().all()
+        return {
+            "ok": True,
+            "queued": len(queued),
+            "running": [
+                {
+                    "task_uid": row.task_uid,
+                    "kind": row.kind,
+                    "attempts": row.attempts or 0,
+                    "deadline_at": row.deadline_at,
+                }
+                for row in running
+            ],
+            "reaped": reaped,
+            "server_time": _now(),
+        }
     finally:
         db.close()
 
 
 @router.post("/claim")
-def claim(device: DeviceAgent = CurrentDevice):
-    """领取一条已排队任务；没有任务时返回 204 语义（task=null）。"""
+def claim(request: Request, device: DeviceAgent = CurrentDevice):
+    """领取一条已排队任务；没有任务时返回 task=null。
+
+    领取前先收掉自己超时的任务，保证队列里不会出现"永远 running"的僵尸任务。
+    """
     db = SessionLocal()
     try:
+        svc.reap_stale_tasks(db, device_id=device.id)
         task = svc.claim_next_task(db, device)
         if task is None:
             return {"task": None}
+        log_event(db, "device.task_claimed", request, device.user_id,
+                  f"task={task.task_uid} kind={task.kind} attempts={task.attempts}")
         payload = svc.task_out(task)
         db.expunge(task)
         return {"task": payload}
@@ -129,7 +199,8 @@ def claim(device: DeviceAgent = CurrentDevice):
 
 
 @router.post("/tasks/{task_uid}/result")
-def submit_result(task_uid: str, payload: DeviceTaskResultIn, device: DeviceAgent = CurrentDevice):
+def submit_result(task_uid: str, payload: DeviceTaskResultIn, request: Request,
+                  device: DeviceAgent = CurrentDevice):
     db = SessionLocal()
     try:
         task = db.execute(select(DeviceTask).where(DeviceTask.task_uid == task_uid)).scalar_one_or_none()
@@ -140,9 +211,15 @@ def submit_result(task_uid: str, payload: DeviceTaskResultIn, device: DeviceAgen
         task.status = payload.status
         task.result = (payload.result or "")[: svc.MAX_RESULT_CHARS] or None
         task.error = (payload.error or "")[:2000] or None
+        if payload.status == "succeeded":
+            # 成功后清掉上一轮重试留下的超时说明，避免用户看到过期告警
+            task.error = None
         task.exit_code = payload.exit_code
         task.finished_at = _now()
+        task.deadline_at = None
         db.commit()
+        log_event(db, "device.task_result", request, device.user_id,
+                  f"task={task.task_uid} status={task.status} exit={task.exit_code}")
         out = svc.task_out(task)
         db.expunge(task)
         return out

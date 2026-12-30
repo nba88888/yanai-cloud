@@ -165,10 +165,12 @@ export class ApiError extends Error {
 export type DeviceKind = {
   kind: string;
   label: string;
-  risk: "read" | "write";
+  risk: "read" | "write" | "destructive";
+  risk_label?: string;
   required: string[];
   desc: string;
   needs_approval: boolean;
+  needs_confirm?: boolean;
 };
 export type Device = {
   id: number;
@@ -187,6 +189,9 @@ export type DeviceList = {
   kinds: DeviceKind[];
   online_window_s: number;
   pair_code_ttl_minutes: number;
+  risk_labels?: Record<string, string>;
+  approval_ttl_minutes?: number;
+  max_read_attempts?: number;
   note: string;
 };
 export type PairCode = { code: string; expires_at: string; ttl_minutes: number; note: string };
@@ -197,7 +202,8 @@ export type DeviceTask = {
   kind_label: string;
   title: string;
   payload: Record<string, unknown>;
-  risk: "read" | "write";
+  risk: "read" | "write" | "destructive";
+  risk_label?: string;
   status: string;
   status_label: string;
   needs_approval: boolean;
@@ -205,6 +211,9 @@ export type DeviceTask = {
   error: string | null;
   exit_code: number | null;
   approval_note: string | null;
+  attempts?: number;
+  deadline_at?: string | null;
+  approval_expires_at?: string | null;
   created_at: string;
   approved_at: string | null;
   started_at: string | null;
@@ -385,8 +394,11 @@ export const api = {
   },
   submitDeviceTask: (deviceId: number, body: { kind: string; title?: string; payload: Record<string, unknown> }) =>
     request<DeviceTask>(`/api/v1/devices/${deviceId}/tasks`, { method: "POST", body: JSON.stringify(body) }),
-  approveDeviceTask: (uid: string, note?: string) =>
-    request<DeviceTask>(`/api/v1/devices/tasks/${uid}/approve`, { method: "POST", body: JSON.stringify({ note: note ?? null }) }),
+  approveDeviceTask: (uid: string, note?: string, confirm?: boolean) =>
+    request<DeviceTask>(`/api/v1/devices/tasks/${uid}/approve`, {
+      method: "POST",
+      body: JSON.stringify({ note: note ?? null, confirm: confirm === true }),
+    }),
   rejectDeviceTask: (uid: string, note?: string) =>
     request<DeviceTask>(`/api/v1/devices/tasks/${uid}/reject`, { method: "POST", body: JSON.stringify({ note: note ?? null }) }),
   cancelDeviceTask: (uid: string) =>

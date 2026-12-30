@@ -136,9 +136,19 @@ export default function DeviceCenter({ open, onAuthError, onToast }: Props) {
   }
 
   async function approve(t: DeviceTask) {
+    // 破坏性指令（删除文件、发布）必须再单独确认一次，避免"顺手点批准"
+    const destructive = t.risk === "destructive";
+    if (destructive) {
+      const what = t.kind === "delete_file" ? `删除文件「${String(t.payload?.path ?? "")}」` : "执行这条破坏性指令";
+      if (!window.confirm(`确认${what}？该操作不可恢复，批准后会立即下发给设备。`)) return;
+    }
     try {
-      await api.approveDeviceTask(t.task_uid, "网页审批通过");
-      onToast("已批准，任务进入设备队列");
+      await api.approveDeviceTask(
+        t.task_uid,
+        destructive ? "网页审批通过（破坏性指令，已单独确认）" : "网页审批通过",
+        destructive,
+      );
+      onToast(destructive ? "已确认并批准，任务进入设备队列" : "已批准，任务进入设备队列");
       void load();
     } catch (e) {
       if (!onAuthError(e)) setErr(e instanceof Error ? e.message : "审批失败");
@@ -174,8 +184,10 @@ export default function DeviceCenter({ open, onAuthError, onToast }: Props) {
         <div className="pageTitle">
           <h1>Windows 电脑助手</h1>
           <p>
-            设备用一次性配对码接入，平台只存设备令牌的哈希；只读指令直接排队，
-            写类指令必须你在这里点批准才会下发。下面的数字全部来自 device_tasks 表，没有任务就是空的。
+            设备用一次性配对码接入（10 分钟、只用一次），平台只存设备令牌的哈希；只读指令直接排队，
+            写类指令必须你在这里点批准才会下发，删除文件/发布这类破坏性指令还要再单独确认一次。
+            待审批超过 {data?.approval_ttl_minutes ?? 30} 分钟会自动作废；只读任务超时最多自动重排{" "}
+            {data?.max_read_attempts ?? 3} 次，写类任务不自动重试。下面的数字全部来自 device_tasks 表。
           </p>
         </div>
         <button className="secondaryButton" style={{ maxWidth: 140 }} onClick={() => void load()}>
@@ -267,7 +279,12 @@ export default function DeviceCenter({ open, onAuthError, onToast }: Props) {
                   ))}
                 </select>
               </label>
-              {currentKind && <p className="cardHint">{currentKind.desc}</p>}
+              {currentKind && (
+                <p className="cardHint">
+                  {currentKind.desc}
+                  {currentKind.needs_confirm ? "（破坏性指令：审批时还要再单独确认一次）" : ""}
+                </p>
+              )}
               <label className="field">
                 <span>标题（可选）</span>
                 <input value={title} maxLength={200} placeholder="例如：看看机器状态"
@@ -317,20 +334,31 @@ export default function DeviceCenter({ open, onAuthError, onToast }: Props) {
                     {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
                     <span className="taskTitle">{t.title || t.kind_label}</span>
                     <span className={`taskPill ${STATUS_TONE[t.status] ?? "muted"}`}>{t.status_label}</span>
-                    <span className="taskMeta">{t.risk === "write" ? "写" : "只读"} · {t.task_uid}</span>
+                    <span className={`taskMeta risk-${t.risk}`}>
+                      {t.risk_label ?? (t.risk === "destructive" ? "破坏性" : t.risk === "write" ? "写入" : "只读")}
+                      {typeof t.attempts === "number" && t.attempts > 0 ? ` · 第 ${t.attempts} 次` : ""}
+                      {" · "}{t.task_uid}
+                    </span>
                   </button>
                   {open && (
                     <div className="taskBody">
                       <div className="taskKv"><span>创建</span><b>{when(t.created_at)}</b></div>
                       <div className="taskKv"><span>执行</span><b>{when(t.started_at)}</b></div>
                       <div className="taskKv"><span>完成</span><b>{when(t.finished_at)}</b></div>
+                      {typeof t.attempts === "number" && <div className="taskKv"><span>执行次数</span><b>{t.attempts}（只读任务超时最多自动重排 3 次，写类不重试）</b></div>}
+                      {t.deadline_at && <div className="taskKv"><span>回执截止</span><b>{when(t.deadline_at)}</b></div>}
+                      {t.status === "pending_approval" && t.approval_expires_at && (
+                        <div className="taskKv"><span>审批有效期</span><b>{when(t.approval_expires_at)} 前不处理会自动作废</b></div>
+                      )}
                       <pre className="taskPre">{JSON.stringify(t.payload, null, 2)}</pre>
                       {t.error && <div className="errorBar" style={{ cursor: "default" }}><AlertTriangle size={13} /> {t.error}</div>}
                       {t.result && <pre className="taskPre result">{t.result}</pre>}
                       <div className="taskActions">
                         {t.status === "pending_approval" && (
                           <>
-                            <button className="primaryButton small" onClick={() => void approve(t)}><Check size={13} /> 批准</button>
+                            <button className="primaryButton small" onClick={() => void approve(t)}>
+                              <Check size={13} /> {t.risk === "destructive" ? "确认并批准" : "批准"}
+                            </button>
                             <button className="secondaryButton small" onClick={() => void reject(t)}><X size={13} /> 拒绝</button>
                           </>
                         )}

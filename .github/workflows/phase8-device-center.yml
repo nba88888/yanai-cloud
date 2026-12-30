@@ -1,0 +1,285 @@
+name: phase8 device-center tests
+
+# 只服务 phase8/device-center 这一个分支：推送到该分支或手动触发才跑。
+# 不合并、不部署，也不配置任何厂商 API Key；端到端测试不会连接真实电脑执行命令，
+# 设备端行为全部由测试里的 HTTP 客户端模拟（只调用平台自己的接口）。
+on:
+  push:
+    branches: [phase8/device-center]
+  workflow_dispatch:
+
+jobs:
+  backend-pytest:
+    name: 后端 pytest（真实 PostgreSQL 14）
+    runs-on: ubuntu-22.04
+    services:
+      postgres:
+        image: postgres:14
+        env:
+          POSTGRES_USER: yanai
+          POSTGRES_PASSWORD: change_this_local_password
+          POSTGRES_DB: yanai_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U yanai"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgresql+psycopg://yanai:change_this_local_password@127.0.0.1:5432/yanai_test
+      DATABASE_URL: postgresql+psycopg://yanai:change_this_local_password@127.0.0.1:5432/yanai_test
+      ENVIRONMENT: development
+      SECRET_KEY: ci-only-secret-key-0123456789abcdef0123456789
+    steps:
+      - name: 校验只在 phase8/device-center 运行
+        run: |
+          echo "ref=${GITHUB_REF}"
+          case "${GITHUB_REF}" in
+            refs/heads/phase8/device-center) echo "分支校验通过" ;;
+            *) echo "本工作流只允许在 phase8/device-center 上运行"; exit 1 ;;
+          esac
+
+      - name: 确认工作流没有任何厂商 API Key
+        run: |
+          for name in OPENAI_API_KEY ANTHROPIC_API_KEY GEMINI_API_KEY DEEPSEEK_API_KEY \
+                      MOONSHOT_API_KEY OPENROUTER_API_KEY GROQ_API_KEY; do
+            value="${!name-}"
+            if [ -n "$value" ]; then
+              echo "::error::检测到 $name 被配置，本工作流禁止携带真实 API Key"
+              exit 1
+            fi
+          done
+          echo "未检测到任何厂商 API Key"
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 安装后端依赖（生产依赖 + 测试依赖）
+        working-directory: backend
+        run: |
+          python -m pip install -q --upgrade pip
+          pip install -q -r requirements.txt -r requirements-dev.txt
+          python -c "import httpx, fastapi, sqlalchemy; print('httpx', httpx.__version__)"
+
+      - name: 记录被测代码信息
+        run: |
+          {
+            echo "commit=$(git rev-parse HEAD)"
+            echo "branch=$(git rev-parse --abbrev-ref HEAD)"
+            echo "python=$(python -V 2>&1)"
+            echo "date=$(date -u +%FT%TZ)"
+          } | tee pytest-env.txt
+
+      - name: 确认数据库可连接
+        working-directory: backend
+        run: |
+          python - <<'PY'
+          import os
+          from sqlalchemy import create_engine, text
+          eng = create_engine(os.environ["TEST_DATABASE_URL"])
+          with eng.connect() as conn:
+              print("select 1 ->", conn.execute(text("SELECT 1")).scalar_one())
+              print("server_version ->", conn.execute(text("SHOW server_version")).scalar_one())
+          PY
+
+      - name: 全部后端 pytest（完整日志写入 pytest-full.log）
+        working-directory: backend
+        run: |
+          set -o pipefail
+          python -m pytest tests -vv 2>&1 | tee ../pytest-full.log
+          test ${PIPESTATUS[0]} -eq 0
+
+      - name: 上传完整 pytest 日志
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: phase8-device-center-pytest-logs
+          path: |
+            pytest-full.log
+            pytest-env.txt
+          if-no-files-found: warn
+
+  frontend-build:
+    name: 前端 TypeScript 检查 + 生产构建
+    runs-on: ubuntu-22.04
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+      API_PROXY_TARGET: http://127.0.0.1:8000
+    steps:
+      - name: 校验只在 phase8/device-center 运行
+        run: |
+          case "${GITHUB_REF}" in
+            refs/heads/phase8/device-center) echo "分支校验通过" ;;
+            *) echo "本工作流只允许在 phase8/device-center 上运行"; exit 1 ;;
+          esac
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: 安装前端依赖（npm ci）
+        working-directory: frontend
+        run: npm ci --no-audit --no-fund
+
+      - name: TypeScript 类型检查（tsc --noEmit）
+        working-directory: frontend
+        run: npx tsc --noEmit
+
+      - name: 生产构建（next build）
+        working-directory: frontend
+        run: |
+          set -o pipefail
+          npm run build 2>&1 | tee ../frontend-build.log
+          test ${PIPESTATUS[0]} -eq 0
+
+      - name: 记录构建信息
+        run: |
+          {
+            echo "commit=$(git rev-parse HEAD)"
+            echo "branch=$(git rev-parse --abbrev-ref HEAD)"
+            echo "node=$(node -v)"
+            echo "npm=$(npm -v)"
+            echo "date=$(date -u +%FT%TZ)"
+          } | tee frontend-env.txt
+
+      - name: 上传前端构建日志
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: phase8-device-center-frontend-build-logs
+          path: |
+            frontend-build.log
+            frontend-env.txt
+          if-no-files-found: warn
+
+  e2e:
+    name: 端到端（Playwright：设备配对、指令回执、破坏性确认）
+    runs-on: ubuntu-22.04
+    needs: [backend-pytest]
+    services:
+      postgres:
+        image: postgres:14
+        env:
+          POSTGRES_USER: yanai
+          POSTGRES_PASSWORD: change_this_local_password
+          POSTGRES_DB: yanai_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U yanai"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql+psycopg://yanai:change_this_local_password@127.0.0.1:5432/yanai_test
+      TEST_DATABASE_URL: postgresql+psycopg://yanai:change_this_local_password@127.0.0.1:5432/yanai_test
+      ENVIRONMENT: development
+      SECRET_KEY: ci-only-secret-key-0123456789abcdef0123456789
+      API_PROXY_TARGET: http://127.0.0.1:8000
+      E2E_BASE_URL: http://127.0.0.1:3000
+      NEXT_TELEMETRY_DISABLED: "1"
+      PLAYWRIGHT_BROWSERS_PATH: /home/runner/.cache/pw-browsers
+    steps:
+      - name: 校验只在 phase8/device-center 运行
+        run: |
+          case "${GITHUB_REF}" in
+            refs/heads/phase8/device-center) echo "分支校验通过" ;;
+            *) echo "本工作流只允许在 phase8/device-center 上运行"; exit 1 ;;
+          esac
+
+      - name: 确认工作流没有任何厂商 API Key
+        run: |
+          for name in OPENAI_API_KEY ANTHROPIC_API_KEY GEMINI_API_KEY DEEPSEEK_API_KEY \
+                      MOONSHOT_API_KEY OPENROUTER_API_KEY GROQ_API_KEY; do
+            value="${!name-}"
+            if [ -n "$value" ]; then
+              echo "::error::检测到 $name 被配置，本工作流禁止携带真实 API Key"
+              exit 1
+            fi
+          done
+          echo "未检测到任何厂商 API Key"
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: 安装后端依赖
+        working-directory: backend
+        run: |
+          python -m pip install -q --upgrade pip
+          pip install -q -r requirements.txt -r requirements-dev.txt
+
+      - name: 安装前端依赖并构建
+        working-directory: frontend
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+
+      - name: 安装 Playwright Chromium
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+
+      - name: 数据库迁移（alembic upgrade head）
+        working-directory: backend
+        run: alembic upgrade head
+
+      - name: 启动后端（127.0.0.1:8000）
+        working-directory: backend
+        run: |
+          nohup python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 > /tmp/api.log 2>&1 &
+          for i in $(seq 1 60); do
+            if curl -sf http://127.0.0.1:8000/api/v1/health/db > /dev/null; then
+              echo "backend ready"; break
+            fi
+            sleep 2
+          done
+          curl -sf http://127.0.0.1:8000/api/v1/health/db | tee /tmp/health.json
+          tail -20 /tmp/api.log
+
+      - name: 启动前端（127.0.0.1:3000）
+        working-directory: frontend
+        run: |
+          nohup npx next start -p 3000 > /tmp/web.log 2>&1 &
+          for i in $(seq 1 60); do
+            if curl -sf http://127.0.0.1:3000/ > /dev/null; then
+              echo "frontend ready"; break
+            fi
+            sleep 2
+          done
+          curl -sf http://127.0.0.1:3000/backend/api/v1/health/db | tee /tmp/proxy.json
+          tail -20 /tmp/web.log
+
+      - name: 运行 E2E（完整日志写入 e2e-full.log）
+        working-directory: frontend
+        run: |
+          set -o pipefail
+          npx playwright test --reporter=list 2>&1 | tee ../e2e-full.log
+          test ${PIPESTATUS[0]} -eq 0
+
+      - name: 上传 E2E 日志与报告
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: phase8-device-center-e2e-logs
+          path: |
+            e2e-full.log
+            /tmp/api.log
+            /tmp/web.log
+            /tmp/health.json
+            frontend/playwright-report/
+            frontend/test-results/
+          if-no-files-found: warn

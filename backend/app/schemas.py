@@ -175,8 +175,10 @@ class DeviceTaskResultIn(BaseModel):
     status: str = Field(pattern="^(succeeded|failed)$")
     result: str | None = Field(default=None, max_length=100000)
     error: str | None = Field(default=None, max_length=2000)
-    exit_code: int | None = None
+    exit_code: int | None = Field(default=None, ge=-255, le=255)
 
 
 class DeviceApproveIn(BaseModel):
     note: str | None = Field(default=None, max_length=255)
+    # 破坏性指令（删文件、发布）必须显式 confirm=true，避免"顺手批准"
+    confirm: bool = False
