@@ -41,11 +41,20 @@ def pick_model(requested: str | None, task: str | None = None) -> RouteResult:
     raise ModelNotConfigured("全部厂商", "OPENAI_API_KEY / GROQ_API_KEY 等")
 
 
-def backup_for(spec: ModelSpec) -> ModelSpec | None:
-    """同一任务找一个不同厂商、已配置 Key 的备用模型（不跨模型伪装）。"""
+def backup_for(spec: ModelSpec, allow=None) -> ModelSpec | None:
+    """找一个不同厂商、已配置 Key 的备用模型（不跨模型伪装）。
+
+    allow 是调用方的准入判断（例如“付费模型必须用户已确认”）。
+    备用切换绝不能绕过付费授权：否则免费模型失败时会偷偷调用付费模型。
+    """
     for candidate in MODELS:
-        if candidate.provider != spec.provider and api_key_for(candidate.provider):
-            return candidate
+        if candidate.provider == spec.provider:
+            continue
+        if not api_key_for(candidate.provider):
+            continue
+        if allow is not None and not allow(candidate):
+            continue
+        return candidate
     return None
 
 
@@ -66,7 +75,7 @@ class PartialStreamError(RuntimeError):
 
 
 async def stream_with_fallback(
-    spec: ModelSpec, messages: list[dict], attempts: int = 2
+    spec: ModelSpec, messages: list[dict], attempts: int = 2, backup_allow=None
 ) -> AsyncIterator[tuple[StreamChunk, ModelSpec]]:
     """主模型失败时：还没输出过内容就重试/切换备用；已输出过内容则直接抛 PartialStreamError。"""
     last_error: Exception | None = None
@@ -86,7 +95,7 @@ async def stream_with_fallback(
             last_error = exc
             if attempt + 1 < attempts:
                 continue
-    backup = backup_for(spec)
+    backup = backup_for(spec, backup_allow)
     if backup is None:
         raise last_error if last_error else RuntimeError("模型调用失败")
     yield StreamChunk(delta=""), backup  # 占位，调用方据 spec 变化识别已切换
@@ -124,6 +133,9 @@ def record_usage(
     db.add(row)
     db.commit()
     db.refresh(row)
+    # refresh 会开启一个新事务：这里再提交一次，避免把“未提交事务”留给连接池，
+    # 否则别的连接做 TRUNCATE / 迁移等需要排他锁的操作会被无限期阻塞
+    db.commit()
     return row
 
 

@@ -45,6 +45,8 @@ def engine(apply_migrations):
 @pytest.fixture(autouse=True)
 def clean_tables(engine):
     with engine.begin() as conn:
+        # 任何遗留的未提交事务都会让 TRUNCATE 永久等待，这里给个上限，让它明确报错而不是挂住
+        conn.execute(text("SET LOCAL lock_timeout = '10s'"))
         conn.execute(text(f"TRUNCATE {ALL_TABLES} RESTART IDENTITY CASCADE"))
     yield
 

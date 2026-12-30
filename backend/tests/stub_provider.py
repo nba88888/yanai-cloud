@@ -9,6 +9,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
 LAST_REQUESTS: list[dict] = []
+# 让指定上游模型固定返回 500，用来验证失败与备用切换（默认空，不影响其他用例）
+FAIL_MODELS: set[str] = set()
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -23,7 +25,7 @@ class _Handler(BaseHTTPRequestHandler):
         model = body.get("model", "")
         LAST_REQUESTS.append(body)
 
-        if model == "gpt-4o-mini":  # 故意全失败，用来触发备用模型
+        if model == "gpt-4o-mini" or model in FAIL_MODELS:  # 故意全失败，用来触发备用模型
             self.send_response(500)
             self.send_header("content-type", "application/json")
             payload = b'{"error":"stub upstream failure"}'

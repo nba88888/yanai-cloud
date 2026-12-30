@@ -1,9 +1,10 @@
 """长期记忆服务：入库、去重合并、检索、注入、审计。"""
 
+import zlib
 from datetime import datetime, timedelta, timezone
 from difflib import SequenceMatcher
 
-from sqlalchemy import or_, select
+from sqlalchemy import or_, select, text, update
 from sqlalchemy.orm import Session as OrmSession
 
 from app.memory.extractor import CATEGORY_LABEL, Candidate, normalize
@@ -23,12 +24,22 @@ def get_settings(db: OrmSession, user_id: int) -> MemorySetting:
         db.add(row)
         db.commit()
         db.refresh(row)
+        db.commit()
     return row
 
 
 def audit(db: OrmSession, user_id: int, memory_id: int | None, action: str, detail: str | None = None) -> None:
     db.add(MemoryAudit(user_id=user_id, memory_id=memory_id, action=action, detail=(detail or "")[:255] or None))
     db.commit()
+
+
+def _lock_key(user_id: int, category: str) -> int:
+    """按 (用户, 类别) 生成 32 位 advisory lock key。
+
+    同一个用户同一类别的记忆写入必须串行：否则“先查重再插入”的窗口里，
+    并发写入会把同一句话各自插一条，导致去重失效、检索时重复注入。
+    """
+    return zlib.crc32(f"memory:{user_id}:{category}".encode("utf-8"))
 
 
 def _similar(a: str, b: str) -> bool:
@@ -65,6 +76,7 @@ def merge_into(db: OrmSession, target: Memory, candidate: Candidate, conversatio
     target.updated_at = utcnow()
     db.commit()
     db.refresh(target)
+    db.commit()
     return target
 
 
@@ -80,6 +92,17 @@ def save_candidate(
     settings = get_settings(db, user_id)
     if respect_settings and not settings.auto_memory_enabled:
         return "skipped", None
+
+    # 事务级串行锁：本函数内的第一次 commit 会同时完成"插入"和"释放锁"，
+    # 因此同一 (用户, 类别) 的下一个写入者一定能看到已经落库的那条，走合并而不是重复插入
+    if db.bind is not None and db.bind.dialect.name == "postgresql":
+        # 加锁前设超时：万一有进程崩溃时残留了持锁会话，这里最多等 3 秒，
+        # 之后退化为“无锁去重”继续写入，绝不让整个服务的记忆写入卡死
+        try:
+            db.execute(text("SET LOCAL lock_timeout = '3000ms'"))
+            db.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": _lock_key(user_id, candidate.category)})
+        except Exception:  # noqa: BLE001
+            db.rollback()
 
     sensitive = candidate.sensitive
     if sensitive and (respect_settings and not settings.sensitive_auto_save):
@@ -105,6 +128,7 @@ def save_candidate(
         db.add(row)
         db.commit()
         db.refresh(row)
+        db.commit()  # 不让 refresh 开启的事务留在连接池里
         audit(db, user_id, row.id, "pending_consent", candidate.sensitive_kind)
         return "pending_consent", row
 
@@ -131,6 +155,7 @@ def save_candidate(
     db.add(row)
     db.commit()
     db.refresh(row)
+    db.commit()  # 同上：refresh 之后立刻收尾，别留未提交事务
     audit(db, user_id, row.id, "created", f"{candidate.category}:{candidate.confidence}")
     return "created", row
 
@@ -210,9 +235,12 @@ def retrieve(db: OrmSession, user_id: int, query: str, limit: int = 6, max_chars
             break
 
     if picked:
-        for row in picked:
-            row.retrieval_count += 1
-            row.last_retrieved_at = now
+        # 用一条原子 UPDATE 累加命中计数：并发检索时逐行 read-modify-write 会丢计数
+        db.execute(
+            update(Memory)
+            .where(Memory.id.in_([row.id for row in picked]))
+            .values(retrieval_count=Memory.retrieval_count + 1, last_retrieved_at=now)
+        )
         db.commit()
     return picked
 

@@ -98,10 +98,25 @@ def merge_memories(payload: MemoryMergeIn, db: DbSession, user: CurrentUser):
     if payload.target_id not in payload.ids:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "目标记忆必须在合并列表里")
     sources = [_own(db, user.id, mid) for mid in payload.ids if mid != payload.target_id]
+
+    # 敏感信息必须先授权：否则把"待授权"的内容并进一条 active 记忆，
+    # 等于绕过用户同意，让它直接进入检索与模型上下文
+    waiting = [row for row in [target, *sources] if row.status == "pending_consent"]
+    if waiting:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"记忆 {[row.id for row in waiting]} 属于敏感信息待授权状态，请先授权或拒绝后再合并",
+        )
+
     for row in sources:
-        if row.category == target.category and row.content not in target.content:
+        # 跨类别合并也要保留原文，不能因为类别不同就静默丢掉用户记忆
+        if row.content and row.content not in target.content:
             target.content = f"{target.content}\n{row.content}"
             target.merged_count += 1
+        if row.sensitive:
+            target.sensitive = True
+            target.sensitive_kind = target.sensitive_kind or row.sensitive_kind
+        target.importance = max(target.importance, row.importance)
         db.delete(row)
     if payload.title:
         target.title = payload.title

@@ -56,7 +56,9 @@ async def chat_stream(payload: ChatStreamIn, request: Request, db: DbSession, us
 
     # 付费模型：先给预估，必须用户明确确认才发请求
     paid = is_paid(spec)
-    estimate = estimate_cost(spec, len(payload.content) + 400)
+    settings = get_settings(db, user.id)
+    # 预估按“用户输入 + 记忆注入上限 + 系统提示”算，宁可高估也不让确认后的账单超预期
+    estimate = estimate_cost(spec, len(payload.content) + settings.max_inject_chars + 400)
     if paid:
         not_confirmed = not payload.confirm_paid
         over_budget = (
@@ -89,7 +91,6 @@ async def chat_stream(payload: ChatStreamIn, request: Request, db: DbSession, us
     db.commit()
     db.refresh(user_msg)
 
-    settings = get_settings(db, user.id)
     from app.memory.service import build_memory_context
 
     memory_text, memory_used = build_memory_context(db, user.id, payload.content)
@@ -122,7 +123,10 @@ async def chat_stream(payload: ChatStreamIn, request: Request, db: DbSession, us
             "memory_injected_chars": len(memory_text),
         })
         try:
-            async for chunk, used_spec in stream_with_fallback(spec, messages):
+            # 备用模型也必须遵守同一条付费规则：本次请求没有明确确认付费时，
+            # 免费模型失败也绝不能悄悄切到付费模型（否则等于未经授权产生付费调用）
+            allow_backup = lambda candidate: bool(payload.confirm_paid) or not is_paid(candidate)
+            async for chunk, used_spec in stream_with_fallback(spec, messages, backup_allow=allow_backup):
                 if used_spec.slug != active_spec.slug:
                     active_spec = used_spec
                     fallback_from = spec.slug
@@ -166,10 +170,13 @@ async def chat_stream(payload: ChatStreamIn, request: Request, db: DbSession, us
                      failure, fallback_from)
         log_event(db, "model_call", request, user.id, f"{active_spec.slug} {latency}ms")
 
-        # 抽取长期记忆（关闭自动记忆则不抽）
+        # 抽取长期记忆（关闭自动记忆则不抽）。
+        # 只从“用户自己说的话”里抽，绝不能从模型回复里抽：
+        # 模型写“我是……”“我住在……”这类句子会把自己编的人设
+        # 记成用户的长期记忆，污染档案并影响后续所有回答。
         saved: list[dict] = []
         if text and settings.auto_memory_enabled:
-            candidates = extract_candidates(text[:2000])
+            candidates = extract_candidates(payload.content[:2000])
             saved = save_from_message(db, user.id, conv.id, user_msg.id, text, candidates)
             saved = [s for s in saved if s["action"] in ("created", "merged", "pending_consent")]
 

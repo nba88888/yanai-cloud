@@ -70,11 +70,20 @@ def extract_candidates(text: str) -> list[Candidate]:
         sentence = raw.strip()
         if len(sentence) < 6 or len(sentence) > 180:
             continue
-        sensitive_only = False
         matched = False
+        # 选“最具体的线索”：命中的线索越长，说明句式越明确。
+        # 例如“我在做盐AI这个项目”同时命中 core 的“我在”和 project 的“我在做”，
+        # 应当按更长的“我在做”归到项目记忆，而不是被 core 抢走。
+        best: tuple[int, str] | None = None
         for category, cues in CATEGORY_CUES.items():
-            if not any(cue in sentence for cue in cues):
+            hit_cue = max((cue for cue in cues if cue in sentence), key=len, default=None)
+            if hit_cue is None:
                 continue
+            if best is None or len(hit_cue) > best[0]:
+                best = (len(hit_cue), category)
+        if best is not None:
+            category = best[1]
+            cues = CATEGORY_CUES[category]
             sensitive, kind = detect_sensitive(sentence)
             # 线索越具体，置信度越高
             hits = sum(1 for cue in cues if cue in sentence)
