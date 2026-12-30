@@ -7,6 +7,8 @@ alembic==1.14.0
 pyjwt==2.10.1
 bcrypt==5.1.0
 email-validator==2.2.0
+# 模型层客户端用 httpx 发请求，属于运行期依赖（缺了服务直接起不来）
+httpx==0.28.1
 # 第六阶段：文件知识库（上传与文本抽取）
 python-multipart==0.0.37
 pypdf==7.4.2
