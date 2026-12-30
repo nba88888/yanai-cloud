@@ -1,9 +1,10 @@
 import { defineConfig, devices } from "@playwright/test";
 
 /**
- * 第八阶段端到端测试配置（设备任务中心）。
+ * 端到端测试配置（专业工作台 / 响应式 / 设备任务中心共用）。
  * 前置：后端 FastAPI（默认 8000）与前端 next start（默认 3000）都在跑，
- * 且后端处于"没有配置任何厂商 API Key"的状态。
+ * 且后端处于"没有配置任何厂商 API Key、并关闭免密钥通道"的状态
+ * （YANAI_DISABLE_KEYLESS=1），否则用例会真的去调公网免费通道，结果不可复现。
  */
 export default defineConfig({
   testDir: "./e2e",

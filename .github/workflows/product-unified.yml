@@ -1,0 +1,165 @@
+name: product unified (baseline)
+
+on:
+  push:
+    branches: [product/unified]
+  pull_request:
+    branches: [product/unified]
+  workflow_dispatch:
+
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 只允许在 product/unified 上跑，禁止部署
+        run: |
+          echo "ref=${{ github.ref }}"
+          case "${{ github.ref }}" in
+            refs/heads/product/unified|refs/pull/*) echo "ok" ;;
+            *) echo "该工作流只服务 product/unified 分支"; exit 1 ;;
+          esac
+
+  backend:
+    runs-on: ubuntu-latest
+    needs: guard
+    services:
+      postgres:
+        image: postgres:14
+        env:
+          POSTGRES_USER: yanai
+          POSTGRES_PASSWORD: change_this_local_password
+          POSTGRES_DB: yanai_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U yanai"
+          --health-interval 10s --health-timeout 5s --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgresql+psycopg://yanai:change_this_local_password@127.0.0.1:5432/yanai_test
+      SECRET_KEY: ci-secret-key-0123456789abcdef0123456789abcdef
+      YANAI_DISABLE_KEYLESS: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 禁止真实厂商 Key 混入 CI
+        run: |
+          for v in OPENAI_API_KEY ANTHROPIC_API_KEY GEMINI_API_KEY DEEPSEEK_API_KEY MOONSHOT_API_KEY OPENROUTER_API_KEY GROQ_API_KEY; do
+            if [ -n "${!v}" ]; then echo "$v 不应出现在 CI 环境"; exit 1; fi
+          done
+      - name: 安装依赖
+        working-directory: backend
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt -r requirements-dev.txt
+      - name: 全量后端测试（真实 PostgreSQL + Alembic 升降级）
+        working-directory: backend
+        run: python -m pytest tests -vv | tee ../pytest-unified.log
+      - name: 上传完整日志
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unified-pytest-logs
+          path: pytest-unified.log
+
+  frontend:
+    runs-on: ubuntu-latest
+    needs: guard
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: 安装依赖
+        working-directory: frontend
+        run: npm ci
+      - name: 类型检查
+        working-directory: frontend
+        run: npx tsc --noEmit | tee ../tsc-unified.log
+      - name: 生产构建
+        working-directory: frontend
+        run: npm run build 2>&1 | tee ../build-unified.log
+      - name: 上传构建日志
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unified-frontend-logs
+          path: |
+            tsc-unified.log
+            build-unified.log
+
+  e2e:
+    runs-on: ubuntu-latest
+    needs: backend
+    services:
+      postgres:
+        image: postgres:14
+        env:
+          POSTGRES_USER: yanai
+          POSTGRES_PASSWORD: change_this_local_password
+          POSTGRES_DB: yanai
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U yanai"
+          --health-interval 10s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql+psycopg://yanai:change_this_local_password@127.0.0.1:5432/yanai
+      TEST_DATABASE_URL: postgresql+psycopg://yanai:change_this_local_password@127.0.0.1:5432/yanai
+      SECRET_KEY: ci-secret-key-0123456789abcdef0123456789abcdef
+      YANAI_DISABLE_KEYLESS: "1"
+      ENVIRONMENT: development
+      API_PROXY_TARGET: http://127.0.0.1:8000
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: 后端依赖
+        working-directory: backend
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: 迁移主库
+        working-directory: backend
+        run: alembic upgrade head
+      - name: 前端构建
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+      - name: 安装浏览器
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+      - name: 起后端
+        working-directory: backend
+        run: |
+          nohup python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 > ../api.log 2>&1 &
+          for i in $(seq 1 40); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/api/v1/models || true)
+            [ "$code" = "401" ] && break
+            sleep 2
+          done
+      - name: 起前端
+        working-directory: frontend
+        run: |
+          nohup npx next start -p 3000 > ../web.log 2>&1 &
+          for i in $(seq 1 40); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/ || true)
+            [ "$code" = "200" ] && break
+            sleep 2
+          done
+      - name: Playwright（桌面 / 平板 / 手机）
+        working-directory: frontend
+        run: npx playwright test --reporter=list 2>&1 | tee ../e2e-unified.log
+      - name: 上传 E2E 日志
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unified-e2e-logs
+          path: |
+            e2e-unified.log
+            api.log
+            web.log

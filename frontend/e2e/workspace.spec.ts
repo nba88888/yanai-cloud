@@ -11,13 +11,19 @@ test.describe("专业工作台 · 桌面", () => {
     await expect(page.getByRole("heading", { name: "让全球 AI，成为你的工作伙伴。" })).toBeVisible();
     await expect(page.locator(".topbarLeft")).toContainText("云端工作台");
 
-    // 模型中心：8 个模型、没有 Key 时全部如实显示未连接
+    // 模型中心：模型数量与"未连接"标记必须和 /api/v1/models 的真实返回一致
+    const catalog = await page.request.get("/backend/api/v1/models").then((r) => r.json());
     await gotoView(page, "模型中心");
     await expect(page.getByRole("heading", { name: "模型中心" })).toBeVisible();
-    await expect(page.locator(".grid2 > .card")).toHaveCount(8);
-    await expect(page.locator(".topbar .pageTag")).toContainText("无模型 Key");
-    await expect(page.locator(".grid2 .pillMuted")).toHaveCount(8);
-    await expect(page.locator(".card .pillMuted").first()).toBeVisible();
+    await expect(page.locator(".grid2 > .card")).not.toHaveCount(0);
+    expect(
+      await page.locator(".grid2 > .card").count(),
+      "模型卡片数量不应少于目录里的模型数",
+    ).toBeGreaterThanOrEqual(catalog.total_count);
+    await expect(page.locator(".topbar .pageTag")).toContainText(
+      catalog.configured_count === 0 ? "无模型 Key" : "已连接",
+    );
+    await expect(page.locator(".grid2 .pillMuted")).toHaveCount(catalog.total_count - catalog.configured_count);
 
     // 使用统计：新账号没有任何真实调用
     await gotoView(page, "使用统计");
@@ -29,9 +35,13 @@ test.describe("专业工作台 · 桌面", () => {
     await gotoView(page, "智能体中心");
     await expect(page.locator(".placeholderCard")).toContainText("智能体运行时尚未实现");
     await expect(page.getByText("未接入 · 如实标注").first()).toBeVisible();
+    // 第八阶段之后"Windows 电脑助手"是真实设备中心：必须如实标注 Bridge 未接入、不能控制电脑
     await gotoView(page, "Windows 电脑助手");
-    await expect(page.locator(".placeholderCard")).toContainText("桌面通道未实现");
-    await expect(page.locator(".placeholderCard")).toContainText("不做：伪造");
+    await expect(page.getByRole("heading", { name: "Windows 电脑助手" })).toBeVisible();
+    await expect(page.getByTestId("bridge-disclaimer")).toContainText("尚未接入");
+    await expect(page.getByTestId("bridge-disclaimer")).toContainText("不能远程控制电脑");
+    await expect(page.getByTestId("bridge-disclaimer")).toContainText("可控制电脑=false");
+    await expect(page.locator(".devItem")).toHaveCount(0);
 
     // 设置中心四个标签都在
     await gotoView(page, "设置中心");

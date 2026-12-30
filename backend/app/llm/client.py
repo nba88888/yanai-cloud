@@ -92,10 +92,19 @@ def api_key_for(provider: str) -> str | None:
     return key or None
 
 
+def keyless_channels_disabled() -> bool:
+    """是否关闭"免密钥免费通道"。
+
+    匿名免费接口依赖公网可用性与对方限流，企业内网、离线环境或想强制"没有 Key 就明确不可用"
+    的场景可以设置 YANAI_DISABLE_KEYLESS=1 关掉它，此时目录会如实显示为未连接。
+    """
+    return os.environ.get("YANAI_DISABLE_KEYLESS", "").strip().lower() in {"1", "true", "yes", "on"}
+
+
 def provider_ready(provider: str) -> bool:
     """不需要密钥的厂商（官方匿名免费接口）视为就绪；需要密钥的必须有 Key。"""
     if not requires_key(provider):
-        return True
+        return not keyless_channels_disabled()
     return api_key_for(provider) is not None
 
 
@@ -131,6 +140,8 @@ async def stream_chat(spec: ModelSpec, messages: list[dict], timeout: float = 90
     key = api_key_for(spec.provider)
     if requires_key(spec.provider) and key is None:
         raise ModelNotConfigured(PROVIDERS[spec.provider]["label"], PROVIDERS[spec.provider]["key_env"])
+    if not requires_key(spec.provider) and keyless_channels_disabled():
+        raise ModelNotConfigured(PROVIDERS[spec.provider]["label"], "YANAI_DISABLE_KEYLESS")
 
     url = f"{base_url_for(spec.provider)}/chat/completions" if spec.adapter == "openai_compat" else f"{base_url_for(spec.provider)}/v1/messages"
     body = _payload(spec, messages, stream=True)

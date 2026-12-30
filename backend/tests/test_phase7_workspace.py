@@ -130,14 +130,25 @@ def test_model_catalog_reports_unconnected_honestly(user_factory, monkeypatch):
     for name in names:
         monkeypatch.delenv(name, raising=False)
     body = user["client"].get("/api/v1/models").json()
-    assert body["configured_count"] == 0
-    assert all(m["configured"] is False for m in body["models"])
+    # 第九阶段加入了 requires_key=False 的免密钥通道：没有 Key 时它本来就可用，
+    # 所以这里要求"需要 Key 的模型全部未连接"，而不是总数必须为 0。
+    keyed = [m for m in body["models"] if m["requires_key"]]
+    assert keyed, body["models"]
+    assert all(m["configured"] is False for m in keyed)
+    keyless = [m for m in body["models"] if not m["requires_key"]]
+    assert all(m["configured"] is True for m in keyless)
+    assert body["configured_count"] == len(keyless)
     assert body["total_count"] >= 8
 
+    before = {m["slug"] for m in body["models"] if m["configured"]}
     monkeypatch.setenv("GROQ_API_KEY", "stub-key-groq")
     body2 = user["client"].get("/api/v1/models").json()
-    assert body2["configured_count"] == 1
-    assert [m["slug"] for m in body2["models"] if m["configured"]] == ["groq/llama-3-3-70b"]
+    after = {m["slug"] for m in body2["models"] if m["configured"]}
+    # 配了 GROQ Key 后，新增可用的应当正好是 groq 厂商下的全部模型，别的厂商不能被顺带点亮
+    groq = {m["slug"] for m in body2["models"] if m["provider"] == "groq"}
+    assert groq, body2["models"]
+    assert after - before == groq, (after - before, groq)
+    assert before <= after
 
 
 def test_models_endpoint_requires_login(client):
