@@ -75,7 +75,7 @@ MODELS: list[ModelSpec] = [
     ModelSpec("google/gemini-2.0-flash", "Gemini 2.0 Flash", "google", "Google Gemini", "gemini-2.0-flash", "openai_compat", True, "官方有免费额度，额度随账号变化"),
     ModelSpec("deepseek/deepseek-chat", "DeepSeek Chat", "deepseek", "DeepSeek", "deepseek-chat", "openai_compat", False),
     ModelSpec("moonshot/moonshot-v1-8k", "Kimi moonshot-v1-8k", "moonshot", "Kimi", "moonshot-v1-8k", "openai_compat", False),
-    ModelSpec("openrouter/auto", "OpenRouter 自动选择", "openrouter", "OpenRouter", "openrouter/auto", "openai_compat", True, "路由由 OpenRouter 决定，实际模型以其响应为准"),
+    ModelSpec("openrouter/auto", "OpenRouter 自动选择", "openrouter", "OpenRouter", "openrouter/auto", "openai_compat", False, "路由由 OpenRouter 决定，可能落到任何上游模型，一律按付费处理"),
     ModelSpec("groq/llama-3-3-70b", "Llama 3.3 70B（Groq）", "groq", "Groq", "llama-3.3-70b-versatile", "openai_compat", True, "Groq 免费额度受限流约束"),
 ]
 

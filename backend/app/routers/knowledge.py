@@ -140,7 +140,8 @@ async def upload_file(db: DbSession, user: CurrentUser, file: UploadFile = File(
 
     row = KnowledgeFile(
         user_id=user.id, filename=filename, stored_name=stored, ext=ext,
-        mime=file.content_type or EXT_MIME.get(ext, "application/octet-stream"),
+        # 不信任客户端声明的 Content-Type：下载时按扩展名给定的类型返回，避免被当成 text/html 之类
+        mime=EXT_MIME.get(ext, "application/octet-stream"),
         size_bytes=len(data), sha256=digest, status="pending",
     )
     db.add(row)
@@ -156,7 +157,7 @@ async def upload_file(db: DbSession, user: CurrentUser, file: UploadFile = File(
         db.refresh(row)
         return {**_out(row, with_preview=True), "duplicated": False}
     except Exception as exc:  # noqa: BLE001
-        row.status, row.error = "failed", f"解析失败：{type(exc).__name__}"
+        row.status, row.error = "failed", "解析失败：文件结构损坏或格式不受支持，无法提取文本"
         db.commit()
         db.refresh(row)
         return {**_out(row, with_preview=True), "duplicated": False}
@@ -282,12 +283,16 @@ async def analyze_file(payload: KnowledgeAnalyzeIn, file_id: int, db: DbSession,
         parts: list[str] = []
         failure: str | None = None
         active = spec
+        fallback_from: str | None = None
         usage_p, usage_c, usage_src = None, None, "missing"
         yield f"data: {json.dumps({'type': 'meta', 'file': row.filename, 'model': spec.slug, 'label': spec.label, 'injection_flags': flags, 'paid': paid, 'estimate_usd': estimate['usd'] if paid else 0}, ensure_ascii=False)}\n\n"
         try:
-            async for chunk, used in stream_with_fallback(spec, messages):
+            async for chunk, used in stream_with_fallback(
+                spec, messages, allow_paid_backup=payload.confirm_paid  # 没有确认付费就不许切到付费备用模型
+            ):
                 if used.slug != active.slug:
                     active = used
+                    fallback_from = spec.slug
                     yield f"data: {json.dumps({'type': 'meta', 'model': used.slug, 'label': used.label, 'fallback_from': spec.slug, 'notice': f'{spec.label} 失败，已切换 {used.label}'}, ensure_ascii=False)}\n\n"
                 if chunk.delta:
                     parts.append(chunk.delta)
@@ -309,7 +314,7 @@ async def analyze_file(payload: KnowledgeAnalyzeIn, file_id: int, db: DbSession,
         session = SessionLocal()
         try:
             record_usage(session, user.id, None, active, usage_p, usage_c, usage_src, latency,
-                         "partial" if failure else "ok", failure, None)
+                         "partial" if failure else "ok", failure, fallback_from)
             if text:
                 fresh = session.get(KnowledgeFile, file_id)
                 if fresh is not None and fresh.user_id == user.id:
@@ -328,6 +333,8 @@ async def analyze_file(payload: KnowledgeAnalyzeIn, file_id: int, db: DbSession,
                         saved_memory = {"action": action, "id": mem.id if mem else None}
         finally:
             session.close()
+            # 流式生成器结束时把请求作用域的事务也收尾，避免留下 idle in transaction 的连接
+            db.rollback()
 
         yield f"data: {json.dumps({'type': 'usage', 'prompt_tokens': usage_p, 'completion_tokens': usage_c, 'source': usage_src, 'latency_ms': latency, 'memory': saved_memory, 'injection_flags': flags}, ensure_ascii=False)}\n\n"
         if failure:

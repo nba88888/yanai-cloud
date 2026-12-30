@@ -1,5 +1,6 @@
 import os
 import subprocess
+import tempfile
 from pathlib import Path
 from urllib.parse import quote
 
@@ -14,6 +15,8 @@ TEST_DATABASE_URL = os.environ.get(
 )
 os.environ["DATABASE_URL"] = TEST_DATABASE_URL
 os.environ.setdefault("SECRET_KEY", "test-secret-key-0123456789abcdef0123456789abcdef")
+# 知识库文件落盘目录隔离到临时目录：用例之间不互相污染，也不会动到真实 storage/
+os.environ.setdefault("KNOWLEDGE_STORAGE_ROOT", tempfile.mkdtemp(prefix="yanai-kb-test-"))
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 

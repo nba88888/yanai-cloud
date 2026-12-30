@@ -1,4 +1,4 @@
-"""流式对话：检索长期记忆注入 → SSE 流式产出 → 落库 → 抽取新记忆 → 记用量。"""
+"""流式对话：检索长期记忆与本人知识库注入 → SSE 流式产出 → 落库 → 抽取新记忆 → 记用量。"""
 
 import json
 import time
@@ -9,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
 from app.deps import CurrentUser, DbSession
+from app.knowledge.service import build_knowledge_context
 from app.llm.client import ModelNotConfigured
 from app.llm.pricing import estimate_cost
 from app.llm.registry import PROVIDERS
@@ -93,7 +94,14 @@ async def chat_stream(payload: ChatStreamIn, request: Request, db: DbSession, us
     from app.memory.service import build_memory_context
 
     memory_text, memory_used = build_memory_context(db, user.id, payload.content)
-    system_prompt = BASE_PROMPT + ("\n\n" + memory_text if memory_text else "")
+
+    # 知识库只检索**本人**的文件；命中内容一律包在不可信数据块里注入，绝不执行文档里的指令
+    knowledge_text, knowledge_used = build_knowledge_context(db, user.id, payload.content)
+    system_prompt = BASE_PROMPT
+    if memory_text:
+        system_prompt += "\n\n" + memory_text
+    if knowledge_text:
+        system_prompt += "\n\n" + knowledge_text
 
     history = [
         {"role": m.role if m.role != "system" else "user", "content": m.content}
@@ -103,7 +111,7 @@ async def chat_stream(payload: ChatStreamIn, request: Request, db: DbSession, us
     history.append({"role": "user", "content": payload.content})
     messages = build_messages(system_prompt, history)
 
-    async def gen():
+    async def _produce():
         started = time.monotonic()
         parts: list[str] = []
         active_spec = spec
@@ -120,9 +128,14 @@ async def chat_stream(payload: ChatStreamIn, request: Request, db: DbSession, us
             "paid": paid, "estimate_usd": estimate["usd"] if paid else 0,
             "memory_used": memory_used,
             "memory_injected_chars": len(memory_text),
+            "knowledge_used": knowledge_used,
+            "knowledge_injected_chars": len(knowledge_text),
         })
         try:
-            async for chunk, used_spec in stream_with_fallback(spec, messages):
+            async for chunk, used_spec in stream_with_fallback(
+                spec, messages,
+                allow_paid_backup=payload.confirm_paid,  # 未确认付费时绝不自动切到付费备用模型
+            ):
                 if used_spec.slug != active_spec.slug:
                     active_spec = used_spec
                     fallback_from = spec.slug
@@ -180,11 +193,21 @@ async def chat_stream(payload: ChatStreamIn, request: Request, db: DbSession, us
             "source": usage_source,
             "latency_ms": latency,
             "memory_count": len(memory_used),
+            "knowledge_count": len(knowledge_used),
             "memory_saved": saved,
         })
         if failure:
             yield _sse({"type": "warning", "message": failure})
         yield _sse({"type": "done", "model": active_spec.slug, "partial": partial})
+
+    async def gen():
+        # 流式响应期间用的是请求作用域的 Session：生成器结束时显式回滚收尾，
+        # 保证不会留下"idle in transaction"的连接把后续请求（如建表/清理）锁死。
+        try:
+            async for item in _produce():
+                yield item
+        finally:
+            db.rollback()
 
     return StreamingResponse(
         gen(),

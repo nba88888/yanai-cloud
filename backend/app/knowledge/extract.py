@@ -5,6 +5,7 @@
 
 import csv
 import io
+import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -12,6 +13,12 @@ MAX_FILE_BYTES = 20 * 1024 * 1024      # 单文件 20MB
 MAX_TEXT_CHARS = 200_000               # 入库文本上限，避免把库撑爆
 MAX_PDF_PAGES = 300
 MAX_ROWS = 5_000
+
+# OOXML(.docx/.xlsx) 本质是 zip：几十 KB 的压缩包可以解开成几个 GB。
+# 解析前先看目录，超过总解压体积、单条解压体积或压缩比就直接拒绝。
+MAX_UNCOMPRESSED_BYTES = 200 * 1024 * 1024
+MAX_ZIP_ENTRIES = 5_000
+MAX_COMPRESSION_RATIO = 120
 
 ALLOWED_EXT = {".pdf", ".docx", ".xlsx", ".txt", ".md", ".markdown", ".csv"}
 EXT_MIME = {
@@ -56,6 +63,28 @@ def _decode(data: bytes) -> str:
     return data.decode("utf-8", errors="replace")
 
 
+def guard_ooxml(path: Path) -> None:
+    """解析 .docx/.xlsx 之前的压缩炸弹检查：只看 zip 目录，不解压任何内容。"""
+    try:
+        with zipfile.ZipFile(path) as zf:
+            infos = zf.infolist()
+    except zipfile.BadZipFile as exc:
+        raise ExtractError("文件不是一个有效的 Office 文档（压缩包结构损坏）") from exc
+    if len(infos) > MAX_ZIP_ENTRIES:
+        raise ExtractError(f"文档内部条目过多（{len(infos)} 个），为安全起见拒绝解析")
+    total_raw = sum(max(i.file_size, 0) for i in infos)
+    total_packed = sum(max(i.compress_size, 1) for i in infos)
+    if total_raw > MAX_UNCOMPRESSED_BYTES:
+        raise ExtractError(
+            f"文档解压后约 {total_raw // (1024 * 1024)}MB，超过安全上限"
+            f"（{MAX_UNCOMPRESSED_BYTES // (1024 * 1024)}MB），疑似压缩炸弹，已拒绝解析"
+        )
+    if total_raw / total_packed > MAX_COMPRESSION_RATIO:
+        raise ExtractError(
+            f"文档压缩比异常（{total_raw / total_packed:.0f}:1），疑似压缩炸弹，已拒绝解析"
+        )
+
+
 def _clip(text: str) -> ExtractResult:
     if len(text) <= MAX_TEXT_CHARS:
         return ExtractResult(text=text, truncated=False)
@@ -87,6 +116,7 @@ def extract(path: Path, ext: str) -> ExtractResult:
     if ext == ".docx":
         from docx import Document
 
+        guard_ooxml(path)
         doc = Document(str(path))
         parts = [p.text for p in doc.paragraphs if p.text.strip()]
         for table in doc.tables:
@@ -99,6 +129,7 @@ def extract(path: Path, ext: str) -> ExtractResult:
     if ext == ".xlsx":
         from openpyxl import load_workbook
 
+        guard_ooxml(path)
         wb = load_workbook(str(path), read_only=True, data_only=True)
         parts = []
         for ws in wb.worksheets:

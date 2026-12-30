@@ -95,13 +95,13 @@ def stub(stub_server):
 
 @pytest.fixture(autouse=True)
 def clean_storage():
+    """每个用例前清空（已隔离到临时目录的）知识库存储，避免上一个用例残留文件干扰断言。"""
+    import shutil
+
     storage.ensure_root()
-    before = {p.name for p in storage.ROOT.iterdir() if p.is_dir()}
+    for d in [p for p in storage.ROOT.iterdir() if p.is_dir()]:
+        shutil.rmtree(d, ignore_errors=True)
     yield
-    for d in [p for p in storage.ROOT.iterdir() if p.is_dir() and p.name not in before]:
-        for f in d.iterdir():
-            f.unlink(missing_ok=True)
-        d.rmdir()
 
 
 def upload(client, csrf, name: str, data: bytes, mime="application/octet-stream"):
