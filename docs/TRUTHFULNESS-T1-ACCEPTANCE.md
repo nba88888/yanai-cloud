@@ -111,22 +111,40 @@ CI 证据：run 52643166225（被测 SHA = 71e5dbe）backend + frontend 两个 j
 
 ---
 
-## 2. 来源登记面板的真实页面操作证据
+## 2. 来源登记面板的真实页面操作证据（本轮补齐，Playwright + 真实 Chromium）
 
-结论：未验证（浏览器级操作没有拿到有效证据，按用户要求明确标注，不用静态代码冒充）
+结论：已验证（页面级点击、表单提交、错误提示、停用、公共来源只读，全部为真实浏览器操作 + 截图）
 
-已做过的真实尝试（两次，均留痕）：
-1. 起真实前端 `next build`(rc=0) + `next start -p 3011`（首页 200），后端 uvicorn :8011 走 API 代理；启动 Chromium 无头并连 CDP。
-   第一次：CDP 握手被 Chromium 拒绝（403，"Rejected an incoming WebSocket connection from the http://127.0.0.1:9333 origin"）——这是调试端口 origin 校验，不是产品缺陷。
-   第二次：加 `--remote-allow-origins=*` 后连上，但在 `Page.navigate`/`Page.captureScreenshot` 阶段 20 s 内无响应，脚本超时退出；未取得任何截图或 DOM 断言。
-2. 因此页面级"点击登记/提交/错误提示"这一层没有可信证据，标记未验证。
+做法：真实前端 `npx next build`(rc=0) + `next start -p 3011`，`API_PROXY_TARGET=http://127.0.0.1:8011` 代理到真实 uvicorn；Playwright 驱动系统 Chromium（/usr/local/bin/chromium）新建上下文，逐步点击页面并截图。
 
-替代证据（真实、但不是页面操作）：
-- 真实后端 HTTP 全流程：evidence/t1-acceptance/api-transcript.txt、api-transcript-2.txt（状态码与响应原文）。
-- 前端与后端契约的静态一致性：`SourcesPanel.tsx:35-90` 调用 `api.listSources/createSource/patchSource/deleteSource`，`lib/api.ts` 中四方法路径分别是 GET/POST /api/v1/sources、PATCH/DELETE /api/v1/sources/{id}，与后端 routers/sources.py 的五个端点逐一对得上；字段读取（source_status_label/stale/date_unknown/owned/status/trust_level_meaning）都在 `_serialize` 的返回键里。
-- CI 里 `npx tsc --noEmit` 与 `next build` 均 success（证明能编译，不证明能点）。
+页面实测链路（截图在 evidence/t1-acceptance/）：
+1. ui-01-logged-in.png：注册后进入工作台，右上角显示当前账号。
+2. ui-02-panel-empty.png / ui-04-source-created.png：点左侧「来源登记」→ 面板空态提示「还没有登记任何来源…」，点「登记来源」填标题/发布方/链接 → 点「提交登记」→ 列表出现该条，徽标「用户登记，未核验」，并因 kind=新闻(默认)且未填发布日期显示「发布日期未知」。
+3. ui-03-invalid-url.png：链接填 ftp://bad.example.com/x 提交 → 页面出现红色错误文案（后端 400「只支持 http/https 链接」），表单保留输入。
+4. ui-05-duplicate-url.png：同链接再登记 → 页面显示后端 400「该链接已登记过（同一账号同一链接只允许一条）」。
+5. ui-06-after-disable.png（修复前取证）：点「停用」后该行仍以正常样式显示，只是「停用」按钮消失——即上一轮报告里的 P1-2，用真实页面复现了。
+6. ui-09-blocked-greyed.png（修复后取证）：同一操作后该行整块变灰（opacity 0.55 + 灰底），标题加删除线，出现红框徽标「已停用（不参与检索）」，其余行不受影响。
+7. ui-07-public-source-readonly.png：库里插入一条 owner_key=public 的公共来源后，页面列表显示「公共来源（只读）」且没有「停用」按钮。
 
----
+页面操作期间真实发出的请求（Playwright 捕获）：`201 POST /backend/api/v1/sources`、`200 GET /backend/api/v1/sources`、`200 DELETE /backend/api/v1/sources/6`、`200 GET /backend/api/v1/sources`。说明截图背后确实是真接口在跑，不是静态渲染。
+
+### 2.1 本轮修复：软删除来源的展示（P1-2 → 已修）
+
+改动文件：`frontend/components/SourcesPanel.tsx`（仅此一个文件，未动后端）
+改动内容：把 `status !== "active"` 的行判为 blocked，整行 opacity 0.55 + 灰底、标题删除线、增加徽标「已停用（不参与检索）」；「停用」按钮的条件从 `item.status === "active"` 改为 `owned && !blocked`（语义等价但可读）。
+验证：`npx tsc --noEmit` rc=0；`npx next build` rc=0（重建产物 `/` 29 kB 量级）；重建后重启前端，Playwright 复跑同一路径，ui-09 截图 + DOM 断言 `已停用（不参与检索）` 计数=1。
+
+### 2.2 公共来源只读 + 来源与检索联合展示（本轮补测，真实调用）
+
+证据：evidence/t1-acceptance/api-transcript-3.txt
+- 公共来源：库里 `owner_key='public'` 的行，`GET /sources` 返回 `owned=false, visibility=public, status=active, source_status_label=用户登记，未核验`；页面显示「公共来源（只读）」（ui-07）。
+- 公共来源不可改：`PATCH /api/v1/sources/5`（public 行）→ 403「来源不存在或无权修改」。
+- `GET /sources?include_public=false` → 只返回本人 1 条，public 行被正确排除。
+- 来源与检索联合：上传文件（file_id=3）→ 登记来源并把 file_id 绑定（201, source_id=7）→ `GET /knowledge/search?q=营收` 返回 1 条命中，`source` 非空：
+  `{"source": {"id":7,"kind":"official","title":"公司年报 2026","publisher":"示例公司","url":"https://example.com/annual-2026","source_status":"registered","source_status_label":"用户登记，未核验","trust_level":3,"trust_level_meaning":"用户自评优先级，不是权威认证"}, "date_unknown": false}`，旧字段（file_id/filename/chunk_idx/score/snippet）全部保留。
+- 前端现状（记录，不在 T1 修）：`app/page.tsx` 与组件里目前没有渲染 `hit.source`/`hit.date_unknown`，所以联合数据只有 API 层可见，页面上检索结果不显示来源徽标；这属于 T2 接入聊天/检索展示时的工作。
+
+修复前后对照（诚实记录）：修复前 ui-06 显示"停用后仍像正常来源"；修复后 ui-09 显示灰化 + 「已停用（不参与检索）」。
 
 ## 3. 权限隔离、数据安全、迁移回滚复核
 
@@ -149,40 +167,63 @@ CI 证据：run 52643166225（被测 SHA = 71e5dbe）backend + frontend 两个 j
 
 ---
 
-## 4. 剩余问题清单
+## 4. 本轮测试结果（真实运行，含失败与修复后复跑）
 
-P1-1 页面级操作未验证。无头 Chromium 的 CDP 两次尝试均未产出截图/DOM 断言，登记面板的"点击—提交—错误提示—停用"闭环没有真实页面证据。建议下轮用带图形界面的浏览器或安装 playwright 后补做。
-P1-2 软删除行仍出现在来源列表且无"已停用"标识。真实调用：DELETE 后 GET /sources 仍返回该行，source_status 仍是 registered，只多一个 status=blocked；`SourcesPanel.tsx:169` 只在 `status === "active"` 时渲染"停用"按钮，blocked 行会以正常样式展示、只是按钮消失。设计稿未规定列表是否过滤 blocked，属未定义行为，需拍板（过滤 / 显示灰化+"已停用"）。
-P2-1 匿名写接口返回 403 而非 401。`POST /api/v1/sources` 未登录时被 CSRF 中间件先拦（403 "CSRF token missing"），鉴权没轮到。若对外文档写"未登录 401"，与实测不符；建议文档按实际写，或让 CSRF 放行未认证请求由鉴权返回 401。
-P2-2 检索命中无登记来源时 `date_unknown` 为 null 而不是 false。真实返回：`{"source": null, "date_unknown": null}`。前端若用 `if (hit.date_unknown)` 判断没问题，但类型定义若是 boolean 则不严谨，需在 lib/api.ts 里声明为 boolean|null 或后端统一成 false。
-P2-3 `GET /api/v1/sources/{id}` 不存在（405）。前端当前不需要单条查询（只用列表），设计稿 §12 也没要求，故不算缺陷，但后续若做详情页会缺端点。
-P2-4 过期规则 basis 未对外暴露（见 1.7），排障时看不出过期是 valid_until 还是 published_at+days 算的。
-P2-5 T1 未实现清单（T2 范围，需在 T2 开工时逐条补）：CLS-01..21、T-INT-01..11 与 13..22、检索专用 engine 与事务顺序、两层超时与 abandon_on_cancel、熔断 breaker_open、pool_timeout/abandoned_total/inflight 计数、/chat/stream 的 evidence 事件、evaluate() 接线、17 域与语音视频复用。
+环境：PostgreSQL 14.25（yanai_test）、Python 3.12.11、Node/Next 14.2.21，本地容器，时区 UTC+8。
+被测代码：本轮新增一次前端修复（SourcesPanel.tsx）+ 报告/证据，提交后 SHA 见第 7 节。
+
+1) T1 三组测试（单元 + API + 迁移）
+命令：`python -m pytest tests/test_phase9_truthfulness_unit.py tests/test_phase9_truthfulness_api.py tests/test_phase9_truthfulness_migration.py -q`
+结果：49 passed, 5 warnings in 14.33s（rc=0）
+
+2) 后端完整回归（第一次）
+命令：`python -m pytest tests -q`
+结果：1 failed, 154 passed, 6 warnings in 70.43s（rc≠0）
+失败项：tests/test_phase6.py::test_filename_traversal_is_neutralized
+完整错误：`assert len(files) == 1` → `AssertionError: assert 16 == 1`，其中 files 为 `.../backend/storage/knowledge/1/` 下的 16 个历史文件。
+定性：这是本地环境卫生问题，不是代码缺陷——该用例断言"用户目录下只有 1 个文件"，而历次测试（含我本轮做页面/API 取证时上传的文件）在同一 user_id=1 目录累积了 16 个文件；CI 在干净 runner 上此用例一直通过。测试本身存在隔离弱点（依赖磁盘目录干净），已记入问题清单 P2-6。
+
+3) 清理本地残留后复跑（保留前后对照）
+命令：`rm -rf backend/storage/knowledge/* && python -m pytest tests -q`
+结果：155 passed, 6 warnings in 70.99s（rc=0）
+
+4) 前端
+命令：`npx tsc --noEmit` → rc=0
+命令：`API_PROXY_TARGET=http://127.0.0.1:8011 npx next build` → rc=0，`○ (Static) prerendered as static content`
+真实页面：Playwright + Chromium 走完整链路，截图见 §2。
+
+## 5. 剩余问题清单
+
+P1-1（已关闭）页面级操作未验证 → 本轮用 Playwright + 真实 Chromium 补齐，8 张截图 + DOM 断言 + 真实请求日志，见 §2。
+P1-2（已修复）软删除行曾以正常样式显示 → 已改为灰化 + 删除线 + 徽标「已停用（不参与检索）」，ui-06（修复前）与 ui-09（修复后）对照。
+P2-1 匿名写接口返回 403 而非 401。`POST /api/v1/sources` 未登录时被 CSRF 中间件先拦（403 "CSRF token missing"），鉴权没轮到；同理前端冷启动 `POST /auth/refresh` 也是 403。若对外文档写"未登录 401"，与实测不符。
+P2-2 检索命中无登记来源时 `date_unknown` 为 null 而不是 false。真实返回：`{"source": null, "date_unknown": null}`；有来源时为 false（transcript-3 已验证）。前端类型若声明为 boolean 需改成 boolean|null。
+P2-3 `GET /api/v1/sources/{id}` 不存在（405）。设计稿 §12 未要求，前端也不用，记录备查。
+P2-4 过期规则 basis 未对外暴露（见 1.7），排障时看不出过期是按 valid_until 还是 published_at+days 算的。
+P2-5 检索结果的来源在前端未展示：`GET /knowledge/search` 已返回 `source{}`，但 `app/page.tsx` 没有任何渲染 `hit.source`/`hit.date_unknown` 的代码，页面上看不到来源徽标与"发布日期未知"。属 T2 展示层工作，T1 只保证数据层可用。
+P2-6 测试隔离弱点：`tests/test_phase6.py::test_filename_traversal_is_neutralized` 断言 `storage/knowledge/<user_id>/` 下只有 1 个文件，本地目录有历史残留就会失败（CI 干净环境通过）。建议该用例改为只统计本次上传产生的文件，或在 conftest 里清理存储目录。
+P2-7 T1 未实现清单（T2 范围）：CLS-01..21、T-INT-01..11 与 13..22、检索专用 engine 与事务顺序、两层超时与 abandon_on_cancel、熔断 breaker_open、pool_timeout/abandoned_total/inflight 计数、/chat/stream 的 evidence 事件、evaluate() 接线、17 域与语音视频复用。
 P3-1 设计稿 §15 三个待拍板项仍未定：literal_match/sourced 的用户可见措辞、默认 strict 是否 warn、公共来源写入端点是否延后。
 P3-2 跨任务遗留（与本分支无关，勿在 T1 分支修）：phase9 client.py 的"EOF 截断当成功"缺陷（修复只在 work/phase8-review 的 8643c0b）；两分支白名单口径不一致（phase8 三个 :free vs phase9 free_tier 8 厂商 17 模型）。
 
----
+## 6. 未验证项清单
 
-## 5. 未验证项清单
+未验证-1 移动端/真实用户设备（iOS Safari、手机浏览器）上的表现——本轮只在本机 Chromium 桌面视口（1440×1000）验证。
+未验证-2 迁移回滚在本轮环境重跑——为保持只读未对 yanai_test 执行 downgrade/upgrade，证据来自 CI 原始日志第 9 步；本轮新提交后由 CI 再跑一次（见第 7 节）。
+未验证-3 T2 全部条目（检索池、超时、熔断、SSE 事件、strict 矩阵、聊天主链路）——未实现，无代码可验。
+未验证-4 公共来源被检索命中的路径——本轮只验证了"公共来源在列表只读 + 不可 PATCH"，没有把 public 行绑到文件上做检索命中（公共来源尚无写入端点，属 §15 待拍板项）。
+未验证-5 浏览器在并发多标签、长列表（>100 条来源）下的表现——未压测。
 
-未验证-1 来源登记面板的真实页面操作（点击、表单提交、toast、停用按钮、过期与"发布日期未知"标记的实际渲染）——浏览器取证失败，见 §2。
-未验证-2 公共来源（owner_key=public）行的只读展示与 PATCH 403 的端到端行为——本轮未向库中插入 public 行，只有单测覆盖；真实 HTTP 未打。
-未验证-3 已登记来源与 knowledge/search 的联合展示（hit.source 非空时的完整对象与 source_status_label）——本轮上传的文件未绑定来源，故 hits 里 source 为 null；联合路径只有单测覆盖。
-未验证-4 迁移回滚在本轮环境重跑——为保持只读未再对 yanai_test 执行 downgrade/upgrade，证据来自 CI 原始日志。
-未验证-5 T2 全部条目（检索池、超时、熔断、SSE 事件、strict 矩阵）——未实现，无代码可验。
-未验证-6 浏览器在真实用户设备（iOS Safari / 手机端）上的表现——本轮只在本机无头 Chromium 尝试，未覆盖移动端。
-
----
-
-## 6. 证据索引
+## 7. 证据索引
 
 evidence/t1-acceptance/api-transcript.txt：第一轮真实 HTTP 调用（含我第一版请求体字段写错导致的 400/422，保留原样，作为"错误响应也是真实响应"的留痕）。
-evidence/t1-acceptance/api-transcript-2.txt：第二轮修正请求体后的真实调用，权限、状态机、过期、证据读取的主证据。
-evidence/ci-52642763105/：CI 原始日志（含第 7/8/9/10 步 pytest 与 alembic 全量输出）。
-docs/TRUTHFULNESS-T1-TEST-REPORT.md、docs/TRUTHFULNESS-T1-CI-REPORT.md：此前本地与 CI 的测试记录（本轮只引用其对应的 CI run，不以其代替本轮实测）。
+evidence/t1-acceptance/api-transcript-2.txt：第二轮修正请求体后的真实调用（权限、状态机、过期、证据读取）。
+evidence/t1-acceptance/api-transcript-3.txt：公共来源只读、PATCH public 403、include_public=false、来源与检索联合（hit.source 非空）。
+evidence/t1-acceptance/ui-01..ui-09.png：Playwright 真实页面截图（登录、空态、非法链接错误、登记成功、重复链接错误、修复前停用、公共来源只读、修复后灰化停用）。
+evidence/ci-52642763105/：CI 原始日志（第 7/8/9/10 步 pytest 与 alembic 全量输出）。
 
-## 7. 验收结论
+## 8. 验收结论
 
-T1 代码与设计稿 v6 的 T1 范围一致：数据模型、接口面、归属校验、状态只读性、过期单一入口、迁移可回滚，均能在代码行号与真实 HTTP 调用上对上。上一轮的两个安全问题（跨用户 file_id）已修复并有真实越权调用证据。
+T1 代码与设计稿 v6 的 T1 范围一致（数据模型、接口面、归属校验、状态只读、过期单一入口、迁移可回滚），并有真实页面与真实 HTTP 双重证据；上一轮两个安全问题（跨用户 file_id）已修复且被真实越权调用验证；本轮发现的软删除展示问题已修复并由前后截图对照。
 
-不通过项只有一项且是证据缺口：页面级操作未验证（P1-1）。据此建议：T1 可判"代码符合、证据不完整"，补齐页面证据并拍板 P1-2 的 blocked 行展示口径后即可验收；在此之前不开 T2。
+仍开放的都不是 T1 阻断项：P2-1 状态码语义、P2-2 null/false、P2-5 前端未展示来源、P2-6 测试隔离弱点、P3-1 三个待拍板项。建议：T1 可交付验收；T2 开工前先拍板 P2-2/P2-5 的展示口径与 §15 三项。

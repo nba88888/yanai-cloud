@@ -149,11 +149,21 @@ export default function SourcesPanel({ open, onClose, onAuthError, onToast, inli
         </p>
       ) : (
         <ul style={{ listStyle: "none", padding: 0, margin: 0 }}>
-          {items.map((item) => (
+          {items.map((item) => {
+            // 软删除（status=blocked）的行仍然保留，但必须显式标灰并标注「已停用」，不能看起来像正常来源
+            const blocked = item.status !== "active";
+            return (
             <li key={item.id}
-                style={{ border: "1px solid rgba(127,127,127,.25)", borderRadius: 10, padding: 10, marginBottom: 8 }}>
+                style={{ border: "1px solid rgba(127,127,127,.25)", borderRadius: 10, padding: 10, marginBottom: 8,
+                         opacity: blocked ? 0.55 : 1, background: blocked ? "rgba(127,127,127,.08)" : "transparent" }}>
               <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-                <b>{item.title || item.url || "未命名来源"}</b>
+                <b style={{ textDecoration: blocked ? "line-through" : "none" }}>{item.title || item.url || "未命名来源"}</b>
+                {blocked && (
+                  <span style={{ fontSize: 12, padding: "1px 6px", borderRadius: 6, color: "#e5484d",
+                                 border: "1px solid rgba(229,72,77,.5)" }}>
+                    已停用（不参与检索）
+                  </span>
+                )}
                 <span style={{ fontSize: 12, padding: "1px 6px", borderRadius: 6, background: "rgba(127,127,127,.2)" }}>
                   {item.source_status_label}
                 </span>
@@ -166,13 +176,14 @@ export default function SourcesPanel({ open, onClose, onAuthError, onToast, inli
               <div style={{ fontSize: 12, opacity: 0.75, marginTop: 4 }}>
                 {item.publisher || "发布方未填"} · {item.url || "无链接"} · {item.trust_level_meaning}
               </div>
-              {item.owned && item.status === "active" && (
+              {item.owned && !blocked && (
                 <button onClick={() => void remove(item.id)} style={{ marginTop: 6, fontSize: 12 }}>
                   <Trash2 size={12} /> 停用
                 </button>
               )}
             </li>
-          ))}
+            );
+          })}
         </ul>
       )}
     </div>
