@@ -19,6 +19,7 @@ import {
   ApiError, api, streamChat, type PaymentRequired, type Preferences, type PreferencePatch,
   type ThemeId, type WallpaperId, type Conversation, type Message, type ModelCatalog,
   type Session, type UsageSummary, type User,
+  type ConversationTruth, type EvidenceEvent, type TruthEvent,
 } from "@/lib/api";
 
 type AuthMode = "login" | "register";
@@ -62,6 +63,10 @@ export default function Home() {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [currentId, setCurrentId] = useState<number | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
+  // 真实性：历史消息的证据与等级（按 message_id），以及本轮实时证据/断言
+  const [truth, setTruth] = useState<Record<number, ConversationTruth["items"][number]>>({});
+  const [liveEvidence, setLiveEvidence] = useState<EvidenceEvent | null>(null);
+  const [liveTruth, setLiveTruth] = useState<TruthEvent | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [loadingConv, setLoadingConv] = useState(false);
   // 第十阶段：刷新后自动恢复上次对话期间的占位状态，避免先闪一下欢迎页
@@ -293,6 +298,17 @@ export default function Home() {
     resetSessionState(undefined, true);
   }
 
+  async function loadTruth(conversationId: number) {
+    try {
+      const data = await api.conversationTruth(conversationId);
+      const next: Record<number, ConversationTruth["items"][number]> = {};
+      for (const item of data.items) next[item.message_id] = item;
+      setTruth(next);
+    } catch {
+      // 真实性摘要属于增强信息：拉不到时不阻塞聊天，也不清空已有内容
+    }
+  }
+
   async function openConversation(id: number) {
     setView("chat");
     setCurrentId(id);
@@ -303,6 +319,7 @@ export default function Home() {
     try {
       const detail = await api.getConversation(id);
       setMessages(detail.messages);
+      void loadTruth(id);
     } catch (err) {
       const status = err instanceof ApiError ? err.status : null;
       reportError(err, "加载对话内容失败");
@@ -394,6 +411,8 @@ export default function Home() {
       let maxCostUsd: number | undefined;
       let paymentAsk: PaymentRequired | null = null;
 
+      setLiveEvidence(null);
+      setLiveTruth(null);
       for (let attempt = 0; attempt < 2; attempt++) {
         acc = "";
         failure = null;
@@ -427,6 +446,8 @@ export default function Home() {
             failure = message;
             setError(message);
           },
+          onEvidence: (ev) => setLiveEvidence(ev),
+          onTruth: (ev) => setLiveTruth(ev),
           onPaymentRequired: (info) => { paymentAsk = info; },
           onDone: () => undefined,
         }, { confirmPaid, maxCostUsd });
@@ -454,7 +475,7 @@ export default function Home() {
         // 已输出内容后中断：只保留这一段，不再触发第二个模型拼出混合回复
         setNotice((prev) => prev ?? "本次回答在上游中断，已保留已生成的内容。");
       }
-      await Promise.all([loadConversations(), loadUsage()]);
+      await Promise.all([loadConversations(), loadUsage(), loadTruth(id)]);
     } catch (err) {
       reportError(err, "消息发送失败");
       setStreamText(null);
@@ -800,13 +821,45 @@ export default function Home() {
                     <div className={`message ${m.role}`} key={m.id}>
                       <b>{m.role === "user" ? "你" : m.role === "assistant" ? "盐AI" : "系统"}</b>
                       <p>{m.content}</p>
+                      {m.role === "assistant" && truth[m.id] && (
+                        <div className="truthRow" aria-label="这条回答的真实性">
+                          <span className={`truthBadge ${truth[m.id].truth_verdict ?? ""}`}>{truth[m.id].verdict_label}</span>
+                          {truth[m.id].evidence.map((ev) => (
+                            <span className={`truthCite${ev.source_label && ev.source_label.includes("未登记") ? " stale" : ""}`}
+                                  key={ev.marker} title={ev.quote}>
+                              [{ev.marker}] {ev.title}
+                            </span>
+                          ))}
+                        </div>
+                      )}
                       {m.model_slug && <div className="messageMeta"><span>{m.model_slug}</span></div>}
                     </div>
                   ))}
+                  {liveEvidence && (sending || liveTruth) && (
+                    <div className="truthRow" aria-label="本次引用的证据">
+                      <span className={`truthBadge ${liveEvidence.status === "ok" ? "sourced_unverified" : "retrieval_failed"}`}>
+                        {liveEvidence.status === "ok"
+                          ? `本次引用了 ${liveEvidence.items.length} 条证据`
+                          : "本次回答没有证据依据"}
+                      </span>
+                      {liveEvidence.items.map((ev) => (
+                        <span className={`truthCite${ev.stale ? " stale" : ""}`} key={ev.marker} title={ev.quote}>
+                          [{ev.marker}] {ev.title}
+                        </span>
+                      ))}
+                      {liveEvidence.note && <span className="truthNote">{liveEvidence.note}</span>}
+                    </div>
+                  )}
                   {streamText !== null && streamText !== "" && (
                     <div className="message assistant streaming">
                       <b>盐AI{streamModel ? ` · ${streamModel}` : ""}</b>
                       <p>{streamText}<span className="caret" /></p>
+                      {liveTruth && (
+                        <div className="truthRow">
+                          <span className={`truthBadge ${liveTruth.verdict}`}>{liveTruth.verdict_label}</span>
+                          <span className="truthNote">逐句核验 {liveTruth.claims.length} 句</span>
+                        </div>
+                      )}
                     </div>
                   )}
                   {sending && streamText === null && (

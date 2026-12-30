@@ -1,3 +1,7 @@
+> **状态说明（2026-12-31 由统一基线引入）**：本文件是 v6 设计稿，仅作设计与口径参考，**不代表 T2 已完成**。
+> T2 的真实实现与验收证据见 `docs/TRUTHFULNESS-T2-IMPLEMENTATION.md`（代码：`backend/app/truthfulness/pipeline.py`、
+> `backend/app/routers/chat.py`；测试：`backend/tests/test_phase12_truthfulness_t2.py`）。
+
 # 盐AI 真实性机制 T1+T2 设计稿 v6（第六次修订·待独立审查）
 
 - 文档状态：**设计稿 v6，仅文档；仓库内无任何业务代码改动**

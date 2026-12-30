@@ -1140,3 +1140,23 @@ body { transition: background 0.3s ease, color 0.3s ease; }
 .primaryButton.small, .secondaryButton.small, .ghostButton.small { padding: 5px 10px; font-size: 12px; max-width: none; }
 .onlineDot.on { background: #34d399; }
 @media (max-width: 720px) { .devStats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* 真实性：回答级等级 + 证据引用（T2） */
+.truthRow { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; align-items: center; }
+.truthBadge {
+  font-size: 10.5px; padding: 3px 8px; border-radius: 999px;
+  border: 1px solid var(--border); color: var(--text-dim); background: var(--panel-2, transparent);
+}
+.truthBadge.ok { color: #0f9d58; border-color: rgba(15, 157, 88, .45); }
+.truthBadge.sourced_unverified { color: #b8860b; border-color: rgba(184, 134, 11, .45); }
+.truthBadge.insufficient, .truthBadge.unverified { color: #c0392b; border-color: rgba(192, 57, 43, .45); }
+.truthBadge.retrieval_failed, .truthBadge.retrieval_timeout, .truthBadge.no_retrieval_channel {
+  color: #8e8e93; border-style: dashed;
+}
+.truthCite {
+  font-size: 10.5px; padding: 3px 8px; border-radius: 8px;
+  border: 1px solid var(--border); color: var(--text-dim); max-width: 320px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.truthCite.stale { border-style: dashed; }
+.truthNote { font-size: 10.5px; color: #b8860b; margin-top: 6px; }

@@ -156,6 +156,8 @@ export type StreamHandler = {
   onWarning?: (message: string) => void;
   onError?: (message: string) => void;
   onPaymentRequired?: (info: PaymentRequired) => void;
+  onEvidence?: (ev: EvidenceEvent) => void;
+  onTruth?: (ev: TruthEvent) => void;
   onDone?: () => void;
 };
 
@@ -225,6 +227,50 @@ export type MessageEvidence = {
   }[];
   disclosure: { literal_match_meaning: string; registered_meaning: string };
 };
+
+// ---- 真实性机制 T2：聊天主链路的证据与断言 ----
+export type EvidenceEventItem = {
+  marker: string;
+  title: string;
+  filename: string;
+  chunk_idx: number;
+  publisher: string | null;
+  source_status_label: string;
+  stale: boolean;
+  score: number;
+  quote: string;
+};
+export type EvidenceEvent = {
+  status: "ok" | "empty" | "error" | "timeout" | "no_channel";
+  elapsed_ms: number;
+  error_kind: string | null;
+  degraded: boolean;
+  note: string;
+  injected: boolean;
+  items: EvidenceEventItem[];
+};
+export type TruthClaimView = {
+  text: string;
+  claim_type?: string;
+  claim_type_label?: string;
+  evidence_markers: string[];
+  verifier_status: string;
+  verifier_note: string | null;
+};
+export type TruthEvent = {
+  verdict: string;
+  verdict_label: string;
+  message_id: number | null;
+  claims: TruthClaimView[];
+};
+export type ConversationTruthItem = {
+  message_id: number;
+  truth_verdict: string | null;
+  verdict_label: string;
+  evidence: { marker: string; title: string; source_label: string | null; quote: string }[];
+  claims: TruthClaimView[];
+};
+export type ConversationTruth = { conversation_id: number; items: ConversationTruthItem[] };
 
 export class ApiError extends Error {
   status: number;
@@ -552,6 +598,10 @@ export const api = {
     request<{ id: number; status: string }>(`/api/v1/sources/${id}`, { method: "DELETE" }),
   getMessageEvidence: (messageId: number) =>
     request<MessageEvidence>(`/api/v1/evidence/messages/${messageId}`),
+  messageTruth: (messageId: number) =>
+    request<MessageEvidence & { verdict_label?: string }>(`/api/v1/chat/messages/${messageId}/truth`),
+  conversationTruth: (conversationId: number) =>
+    request<ConversationTruth>(`/api/v1/chat/conversations/${conversationId}/truth`),
   sendMessage: (id: number, content: string) =>
     request<MessageWriteResult>(`/api/v1/conversations/${id}/messages`, {
       method: "POST",
@@ -623,6 +673,12 @@ export async function streamChat(
           break;
         case "usage":
           handlers.onUsage?.(evt as never);
+          break;
+        case "evidence":
+          handlers.onEvidence?.(evt as never);
+          break;
+        case "truth":
+          handlers.onTruth?.(evt as never);
           break;
         case "warning":
           handlers.onWarning?.(String(evt.message ?? ""));
