@@ -43,7 +43,7 @@ jobs:
       TEST_DATABASE_URL: postgresql+psycopg://yanai:change_this_local_password@127.0.0.1:5432/yanai_test
       SECRET_KEY: ci-secret-key-0123456789abcdef0123456789
       ENVIRONMENT: development
-      YANAI_DISABLE_KEYLESS: "1"
+      # 注意：不能在这里设 YANAI_DISABLE_KEYLESS=1，否则 phase7/phase9 的无 Key 通道断言会失败
     steps:
       - uses: actions/checkout@v4
         with:
