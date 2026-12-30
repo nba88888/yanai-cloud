@@ -9,7 +9,8 @@
 - 平台**不主动连你的电脑**，没有反向连接、没有内网穿透、不开放任何入站端口。
 - 桌面端**主动出站**调用平台接口，一次只领一条任务，执行完回传结果。
 - 写类指令不会自动执行：平台先把它挂在 `pending_approval`，账号本人在网页点"批准"才进队列。
-- 平台只存设备令牌的 SHA-256；令牌明文只在注册响应里出现一次。
+- 平台只存设备令牌的 SHA-256；令牌明文只在注册响应里出现一次，泄漏后可用 `token/rotate` 立即换掉。
+- 每条任务都有回执截止时间：超时未回执的只读任务自动重排队（最多 3 次），写类任务只判失败、不自动重试。
 
 ## 2. 配对（一次性）
 
@@ -33,10 +34,16 @@ Content-Type: application/json
 ```
 POST /api/v1/agent/heartbeat
 Authorization: Bearer yand_...
-→ {"ok":true,"queued":2,"server_time":"..."}
+→ {"ok":true,"queued":2,
+   "running":[{"task_uid":"dt-...","kind":"env","attempts":1,"deadline_at":"..."}],
+   "reaped":{"requeued":0,"failed":0},
+   "server_time":"..."}
 ```
 
 平台 120 秒内收到过心跳即视为在线；超时显示离线（不改数据，只改展示）。
+
+心跳顺带做两件事：① 告诉你"你手上还有哪些任务在执行"（断线重连后据此对齐，不要重复执行）；
+② 把自己超时未回执的任务收掉——只读任务会重新排队，你可以再 `claim` 到它。
 
 ## 4. 领取任务
 
@@ -48,7 +55,8 @@ Authorization: Bearer yand_...
 ```
 
 平台用 `SELECT ... FOR UPDATE SKIP LOCKED` 保证同一条任务只会被领一次，
-领到即置 `running` 并记录 `started_at`。
+领到即置 `running`、记录 `started_at`，并把 `attempts` 加 1、写入 `deadline_at`（= 领取时间 +
+`payload.timeout_s`，默认 120 秒，允许 5–900 秒）。同一条任务即使被两个进程并发领取，也只会成功一次。
 
 ## 5. 回传结果
 
@@ -60,7 +68,20 @@ Authorization: Bearer yand_...
 
 - `status` 只能是 `succeeded` / `failed`；失败时把原因写 `error`。
 - 只有 `running` 状态的任务能回传，重复回传一律 409（防重放）。
-- `result` 上限 10 万字符，超出截断。
+- `result` 上限 10 万字符，超出截断；`exit_code` 必须在 -255..255。
+- 超过 `deadline_at` 才回传的结果会被判为 409（任务已经按超时处理），所以设备端应在截止前重新心跳或加快回执。
+
+## 5.1 令牌轮换
+
+```
+POST /api/v1/agent/token/rotate
+Authorization: Bearer yand_<旧令牌>
+200 → {"device_id":12,"device_token":"yand_<新令牌>","note":"..."}
+```
+
+- 轮换成功即刻生效：旧令牌立刻 401，新令牌马上可用；明文只在这一次响应里出现。
+- 服务端按 `token_hash` 做条件更新，两个进程同时轮换只有一个成功，另一个 409——用当前令牌重试即可。
+- 设备被撤销后轮换一律 401，需要重新配对。
 
 ## 6. 指令类别与权限
 
@@ -71,8 +92,12 @@ Authorization: Bearer yand_...
 | `list_dir` | 列目录（≤200 条） | read | 否 | `path` |
 | `command` | 执行命令 | write | **是** | `command` |
 | `write_file` | 写文本文件 | write | **是** | `path`,`content` |
-| `delete_file` | 删除文件 | write | **是** | `path` |
-| `publish` | 发布结果（如写 Issue） | write | **是** | `target`,`summary` |
+| `delete_file` | 删除文件 | destructive | **是（还要单独确认）** | `path` |
+| `publish` | 发布结果（如写 Issue） | destructive | **是（还要单独确认）** | `target`,`summary` |
+
+`destructive`（破坏性）指令除了审批，还必须在审批请求里带 `confirm=true`
+（`POST /api/v1/devices/tasks/{uid}/approve {"note":"...","confirm":true}`），
+否则直接 422。这是为了防止"顺手点一下批准"就把删除动作发出去。
 
 平台只把白名单字段放进 payload，多余字段（例如 `{"run":"rm -rf /"}`）会被丢弃；
 payload 超过 16KB 直接 413。
@@ -86,8 +111,10 @@ payload 超过 16KB 直接 413。
                                    └─ cancel  ─→ canceled
 ```
 
-- `queued` / `pending_approval` 可取消；`running` 之后不能撤，只能等回传。
-- 设备被撤销时，它的 `pending_approval` 与 `queued` 任务全部改为 `canceled`，令牌立即 401。
+- `queued` / `pending_approval` 可取消；`running` 之后用户侧不能撤，只能等回传或等超时收掉。
+- 待审批超过 **30 分钟**自动作废（`canceled`），不能"攒着以后批准"；设备已撤销时再审批一律 409。
+- 设备被撤销时，它的 `pending_approval`、`queued` 与 `running` 任务全部改为 `canceled`，令牌立即 401。
+- 超时：只读任务重排队到 `queued`（`attempts` 最多 3 次），写类/破坏性任务直接 `failed`，绝不自动重试。
 
 ## 8. 认证与鉴权
 
@@ -109,4 +136,5 @@ payload 超过 16KB 直接 413。
 3. 回传时把 Bridge 的 `result` 与 `exit_code` 原样上报，审批已经在平台侧完成，Bridge 侧不再二次审批。
 
 平台侧不需要任何改动即可接收，因为接口契约就是按上面这份文档实现的，并由
-`tools/api-tests/phase8.sh`（28 项真 HTTP）与 `tools/e2e-phase8.mjs`（30 项真点击）覆盖。
+`tools/api-tests/phase8.sh`（28 项真 HTTP）与 `tools/e2e-phase8.mjs`（30 项真点击）覆盖，
+`backend/tests/test_phase8_hardening.py`（22 项加固用例）与 `frontend/e2e/device-center.spec.ts`（3 项真点击）覆盖本轮加固。

@@ -117,6 +117,35 @@ check "设备端无令牌 401" "$NT" "401"
 BT=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Authorization: Bearer yand_deadbeefdeadbeef' "$BASE/api/v1/agent/claim")
 check "设备端错误令牌 401" "$BT" "401"
 
+# 15. 令牌轮换：旧令牌立刻失效，新令牌可用
+ROT=$(curl -s -X POST -H "$AUTH" "$BASE/api/v1/agent/token/rotate")
+NEWTOK=$(echo "$ROT" | jget 'd["device_token"]')
+ROTC=$(echo "$ROT" | jget 'd.get("device_id")')
+[ -n "$NEWTOK" ] && [ "$NEWTOK" != "None" ] && ok "令牌轮换返回新令牌" || bad "令牌轮换返回值" "$ROT"
+OLD1=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "$AUTH" "$BASE/api/v1/agent/heartbeat")
+check "轮换后旧令牌 401" "$OLD1" "401"
+NEW1=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $NEWTOK" "$BASE/api/v1/agent/heartbeat")
+check "轮换后新令牌可用" "$NEW1" "200"
+AUTH="Authorization: Bearer $NEWTOK"
+
+# 16. 破坏性指令必须单独确认
+DELT=$(curl -s -b "$C1" -X POST -H 'Content-Type: application/json' -H "X-CSRF-Token: $T1" \
+  -d '{"kind":"delete_file","payload":{"path":"C:\\tmp\\p8.txt"}}' "$BASE/api/v1/devices/$DEV/tasks")
+DID=$(echo "$DELT" | jget 'd["task_uid"]'); DRISK=$(echo "$DELT" | jget 'd["risk"]')
+check "删除文件标记为破坏性" "$DRISK" "destructive"
+DNO=$(curl -s -o /dev/null -w '%{http_code}' -X POST -b "$C1" -H 'Content-Type: application/json' \
+  -H "X-CSRF-Token: $T1" -d '{"note":"批准"}' "$BASE/api/v1/devices/tasks/$DID/approve")
+check "未确认的破坏性指令被拒 422" "$DNO" "422"
+DYES=$(curl -s -o /dev/null -w '%{http_code}' -X POST -b "$C1" -H 'Content-Type: application/json' \
+  -H "X-CSRF-Token: $T1" -d '{"note":"确认删除","confirm":true}' "$BASE/api/v1/devices/tasks/$DID/approve")
+check "确认后可批准 200" "$DYES" "200"
+
+# 17. 心跳会带出正在执行的任务与超时回收结果
+HB=$(curl -s -X POST -H "$AUTH" "$BASE/api/v1/agent/heartbeat")
+RUNK=$(echo "$HB" | jget 'len(d["running"])')
+[ "$RUNK" -ge 0 ] 2>/dev/null && ok "心跳返回执行中任务清单" || bad "心跳结构" "$HB"
+
+echo
 # 14. 撤销设备 → 令牌立即失效
 RV=$(curl -s -o /dev/null -w '%{http_code}' -X DELETE -b "$C1" -H "X-CSRF-Token: $T1" "$BASE/api/v1/devices/$DEV")
 check "撤销设备 200" "$RV" "200"
@@ -126,7 +155,6 @@ RV2=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: applicati
   -d '{"kind":"env","payload":{}}' -b "$C1" "$BASE/api/v1/devices/$DEV/tasks")
 check "撤销后不能下发指令" "$RV2" "409"
 
-echo
 echo "==== phase8 结果：通过 $PASS 项，失败 $FAIL 项 ===="
 rm -rf "$WORK"
 [ "$FAIL" -eq 0 ]
