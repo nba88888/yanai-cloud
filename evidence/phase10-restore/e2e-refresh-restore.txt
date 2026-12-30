@@ -1,8 +1,8 @@
 盐AI 第十阶段 · 刷新恢复端到端测试（真实 chromium + 真实 Page.reload + 真实 PostgreSQL）
-时间：2026-12-30T04:28:26.460Z
+时间：2026-12-30T11:25:24.329Z
 被测前端：http://127.0.0.1:3000（后端数据经 /backend 反向代理取自真实库）
-测试账号：p10e2e.my9mwl1o@example.com
-对话 A id=3　对话 B id=4
+测试账号：p10e2e.mya1sue4@example.com
+对话 A id=5　对话 B id=6
 
 ✅ PASS  登录页出现
 ✅ PASS  注册后进入工作台
@@ -11,26 +11,26 @@
 ✅ PASS  此时 URL 不带 ?c=
 ✅ PASS  新建对话后进入消息区
 ✅ PASS  消息 A 出现在页面
-✅ PASS  打开对话后 URL 带上 ?c=  ·  c=3
-✅ PASS  打开对话后 localStorage 记住 id  ·  stored=3
+✅ PASS  打开对话后 URL 带上 ?c=  ·  c=5
+✅ PASS  打开对话后 localStorage 记住 id  ·  stored=5
 ✅ PASS  云端对话列表里存在该对话  ·  count=1
 ✅ PASS  云端已入库这条消息（刷新能取回的前提）  ·  messages=1
 ✅ PASS  刷新后不再显示欢迎页
 ✅ PASS  刷新后自动回到对话 A（消息区出现）
 ✅ PASS  刷新后消息 A 仍在页面（从云端重新拉取，不是内存残留）
 ✅ PASS  刷新后页面消息条数 == 云端消息条数  ·  page=1 cloud=1
-✅ PASS  刷新后 URL 仍是 ?c=3
+✅ PASS  刷新后 URL 仍是 ?c=5
 ✅ PASS  创建对话 B
-✅ PASS  B 是另一个对话 id  ·  A=3 B=4
-✅ PASS  B 排在云端列表最前面（比 A 更新）  ·  top=4
+✅ PASS  B 是另一个对话 id  ·  A=5 B=6
+✅ PASS  B 排在云端列表最前面（比 A 更新）  ·  top=6
 ✅ PASS  在侧栏点回对话 A
 ✅ PASS  A 的消息重新出现
 ✅ PASS  刷新后恢复到『最后打开的 A』而不是最新的 B
-✅ PASS  刷新后 URL 指向 A（不是 B）  ·  expect c=3
+✅ PASS  刷新后 URL 指向 A（不是 B）  ·  expect c=5
 ✅ PASS  删除对话 A
 ✅ PASS  删除后 localStorage 不再指向被删对话  ·  stored=null
 ✅ PASS  云端 A 已被删除（历史按用户操作如实生效）
-✅ PASS  刷新后回落到剩余对话（B），无错误条  ·  top=4
+✅ PASS  刷新后回落到剩余对话（B），无错误条  ·  top=6
 ✅ PASS  登出后刷新回到登录页
 ✅ PASS  登出后 localStorage 已清空  ·  stored=null
 ✅ PASS  登出后没有残留消息区

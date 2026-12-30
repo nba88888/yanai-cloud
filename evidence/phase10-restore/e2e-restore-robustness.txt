@@ -1,0 +1,30 @@
+盐AI 第十阶段补充 · 恢复健壮性端到端（真实 chromium + 真实 reload + 真实 PostgreSQL，无任何模型调用）
+时间：2026-12-30T11:24:52.068Z
+测试账号：p10b.mya1s03p@example.com
+对话 A id=3　对话 B id=4
+
+✅ PASS  登录页出现
+✅ PASS  注册后进入工作台
+✅ PASS  准备完成：两个对话，最后停在 A  ·  A=3 B=4
+✅ PASS  切回 A 后 URL 指向 A  ·  c=3
+✅ PASS  刷新后 /api/v1/me 只请求 1 次  ·  count=1
+✅ PASS  刷新后对话列表只请求 1 次  ·  count=1
+✅ PASS  刷新后打开对话只请求 1 次（无重复打开）  ·  count=1
+✅ PASS  存储被禁用时刷新不报错
+✅ PASS  存储被禁用时仍恢复到对话 A（靠 URL ?c=）  ·  c=3
+✅ PASS  存储被禁用时页面没有崩成欢迎页
+✅ PASS  无 ?c= 且无存储时仍打开对话（不是欢迎页）
+✅ PASS  无 ?c= 且无存储时回落到最新一条对话 B  ·  c=4 expect B=4
+✅ PASS  解除存储禁用后 localStorage 可正常使用  ·  stored=4
+✅ PASS  404 时页面出现错误提示
+✅ PASS  404 后清掉 localStorage 记忆  ·  stored=null
+✅ PASS  404 后 URL 不再指向失效对话  ·  c=null
+✅ PASS  404 之后刷新不会再去请求失效对话（无循环）  ·  count=0
+✅ PASS  404 之后刷新回到可用对话
+✅ PASS  401 后回到登录页
+✅ PASS  401 后 localStorage 仍保留对话 id（不清有效会话）  ·  stored=4 expect=4
+✅ PASS  401 后 URL 仍保留 ?c=（重新登录可回到原处）  ·  c=4
+✅ PASS  重新登录后进入工作台
+✅ PASS  重新登录后自动回到 401 之前的对话  ·  c=4 expect=4
+
+合计：23 通过 / 0 失败

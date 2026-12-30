@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "next lint",
-    "test:unit": "node --test tests/"
+    "test:unit": "node --test tests/*.test.ts"
   },
   "dependencies": {
     "next": "14.2.21",

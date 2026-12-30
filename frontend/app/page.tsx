@@ -10,8 +10,9 @@ import KnowledgeBase from "@/components/KnowledgeBase";
 import MemoryCenter from "@/components/MemoryCenter";
 import DeviceCenter from "@/components/DeviceCenter";
 import {
-  LAST_CONVERSATION_KEY, parseConversationId, pickRestoreConversationId,
-  readConversationIdFromSearch, withConversationId,
+  pickRestoreConversationId,
+  readConversationIdFromSearch, readStoredConversationId, safeLocalStorage,
+  shouldForgetConversationOnError, withConversationId, writeStoredConversationId,
 } from "@/lib/session-restore";
 import {
   ApiError, api, streamChat, type PaymentRequired, type Preferences, type PreferencePatch,
@@ -96,15 +97,13 @@ export default function Home() {
   const [pwdMsg, setPwdMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   const messagesRef = useRef<HTMLDivElement | null>(null);
+  // StrictMode 在开发环境会把 effect 跑两遍，用它挡掉第二次，避免重复请求/重复打开对话
+  const bootstrappedRef = useRef(false);
 
   /** 记住/清除"最后打开的对话"：localStorage 兜底 + URL 里的 ?c=<id> 为准 */
   const rememberConversation = useCallback((id: number | null) => {
-    try {
-      if (id === null) window.localStorage.removeItem(LAST_CONVERSATION_KEY);
-      else window.localStorage.setItem(LAST_CONVERSATION_KEY, String(id));
-    } catch {
-      /* 隐私模式或存储被禁用时忽略，不影响主流程 */
-    }
+    // 存储被禁用（隐私模式/企业策略）时写失败是正常的，URL 仍然记住本次选择
+    writeStoredConversationId(safeLocalStorage(), id);
     try {
       const next = withConversationId(window.location.search, id);
       window.history.replaceState(
@@ -116,7 +115,12 @@ export default function Home() {
     }
   }, []);
 
-  const resetSessionState = useCallback((message?: string) => {
+  /**
+   * 清空本地会话状态。
+   * @param forgetConversation 是否同时清掉"记住的对话"——只有用户主动登出/被踢下线时才清；
+   *                           登录过期（401）不清，否则重新登录后就丢了刚才的对话。
+   */
+  const resetSessionState = useCallback((message?: string, forgetConversation = false) => {
     setUser(null);
     setConversations([]);
     setMessages([]);
@@ -124,12 +128,13 @@ export default function Home() {
     setNotice(null);
     setSessions([]);
     setView("chat");
-    rememberConversation(null);
+    if (forgetConversation) rememberConversation(null);
     if (message) setError(message);
   }, [rememberConversation]);
 
   const handleAuthError = useCallback((err: unknown) => {
     if (err instanceof ApiError && err.status === 401) {
+      // 401 只清界面，保留 ?c= 与 localStorage：重新登录后还能回到原来的对话
       resetSessionState("登录状态已失效，请重新登录。");
       return true;
     }
@@ -181,6 +186,9 @@ export default function Home() {
   }, [reportError]);
 
   useEffect(() => {
+    // StrictMode 下 effect 会执行两次：第二次直接跳过，保证 /me、列表、打开对话各只发一次
+    if (bootstrappedRef.current) return;
+    bootstrappedRef.current = true;
     (async () => {
       try {
         const me = await api.me();
@@ -190,7 +198,7 @@ export default function Home() {
         const target = pickRestoreConversationId(
           list.map((c) => c.id),
           readConversationIdFromSearch(window.location.search),
-          parseConversationId(window.localStorage.getItem(LAST_CONVERSATION_KEY)),
+          readStoredConversationId(safeLocalStorage()),
         );
         if (target !== null) await openConversation(target);
       } catch (err) {
@@ -228,7 +236,7 @@ export default function Home() {
       const target = pickRestoreConversationId(
         list.map((c) => c.id),
         readConversationIdFromSearch(window.location.search),
-        parseConversationId(window.localStorage.getItem(LAST_CONVERSATION_KEY)),
+        readStoredConversationId(safeLocalStorage()),
       );
       if (target !== null) await openConversation(target);
     } catch (err) {
@@ -244,7 +252,7 @@ export default function Home() {
     } catch {
       /* 即使请求失败也要清掉本地界面状态 */
     }
-    resetSessionState();
+    resetSessionState(undefined, true);
   }
 
   async function openConversation(id: number) {
@@ -258,13 +266,15 @@ export default function Home() {
       const detail = await api.getConversation(id);
       setMessages(detail.messages);
     } catch (err) {
+      const status = err instanceof ApiError ? err.status : null;
       reportError(err, "加载对话内容失败");
       setMessages([]);
-      // 恢复失败（例如对话已被删除）：清掉记住的 id，回落到列表最新一条
-      if (err instanceof ApiError && err.status === 404) {
+      // 只有 404 说明对话真没了：清掉记住的 id，避免反复请求不存在的对话
+      if (shouldForgetConversationOnError(status)) {
         rememberConversation(null);
         setCurrentId(null);
       }
+      // 401/网络错误不清记忆：重新登录或恢复网络后还能回到这个对话
     } finally {
       setLoadingConv(false);
     }
@@ -476,7 +486,7 @@ export default function Home() {
     try {
       const res = await api.revokeSession(target.id);
       if (target.current) {
-        resetSessionState("当前设备已退出，请重新登录。");
+        resetSessionState("当前设备已退出，请重新登录。", true);
         return;
       }
       setSessionsMsg(res.message);
@@ -501,7 +511,7 @@ export default function Home() {
     setSessionsMsg(null);
     try {
       await api.revokeAll();
-      resetSessionState("全部设备已退出，请重新登录。");
+      resetSessionState("全部设备已退出，请重新登录。", true);
     } catch (err) {
       if (!handleAuthError(err)) setSessionsMsg(err instanceof Error ? err.message : "操作失败");
     }

@@ -69,3 +69,65 @@ export function pickRestoreConversationId(
   if (fromStore !== null && known.has(fromStore)) return fromStore;
   return ids[0];
 }
+
+/** 只依赖读写三个方法，方便单测用假实现替换（也能塞进会抛异常的桩）。 */
+export type StorageLike = {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+  removeItem(key: string): void;
+};
+
+/**
+ * 拿到可用的 localStorage。
+ *
+ * 浏览器禁用存储（隐私模式、企业策略、“阻止所有 Cookie”）时，连读取
+ * `window.localStorage` 这个属性本身都可能抛 SecurityError，
+ * 因此这里整体包一层，拿不到就返回 null，调用方按“没有存储”处理。
+ */
+export function safeLocalStorage(): StorageLike | null {
+  try {
+    const storage = (globalThis as { localStorage?: StorageLike }).localStorage;
+    return storage ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** 读记住的对话 id；存储不可用或写入过非法值时返回 null，绝不抛异常。 */
+export function readStoredConversationId(storage: StorageLike | null | undefined): number | null {
+  if (!storage) return null;
+  try {
+    return parseConversationId(storage.getItem(LAST_CONVERSATION_KEY));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 写/清除记住的对话 id。
+ * @returns 是否真的写成功（存储被禁用时返回 false，调用方可据此降级到 URL 恢复）
+ */
+export function writeStoredConversationId(
+  storage: StorageLike | null | undefined,
+  id: number | null,
+): boolean {
+  if (!storage) return false;
+  try {
+    if (id === null) storage.removeItem(LAST_CONVERSATION_KEY);
+    else storage.setItem(LAST_CONVERSATION_KEY, String(id));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 打开某个对话失败后，是否应该清掉“记住的对话”。
+ *
+ * 只有 404（对话确实不存在/已删除）才清；
+ * 401（登录过期）、网络错误(0)、5xx 都不清——那些情况下对话本身还在，
+ * 清掉只会让用户重新登录后丢掉上下文。
+ */
+export function shouldForgetConversationOnError(status: number | null | undefined): boolean {
+  return status === 404;
+}
