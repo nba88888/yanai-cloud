@@ -143,9 +143,14 @@ export type KnowledgeHit = {
 export type PaymentEstimate = { available: boolean; usd: number | null; input_tokens: number; output_tokens: number; note: string; source: string | null };
 export type PaymentRequired = { type: "payment_required"; message: string; model: string; label: string; estimate: PaymentEstimate; requires: string };
 export type StreamHandler = {
-  onMeta?: (meta: { model: string; label: string; fallback_from: string | null; notice?: string; memory_used?: { id: number; title: string }[] }) => void;
+  onMeta?: (meta: {
+    model: string; label: string; fallback_from: string | null; notice?: string;
+    memory_used?: { id: number; title: string }[];
+    knowledge_used?: { file_id: number; filename: string; chunk_idx: number; score: number }[];
+    knowledge_injected_chars?: number;
+  }) => void;
   onDelta?: (text: string) => void;
-  onUsage?: (usage: { prompt_tokens: number | null; completion_tokens: number | null; latency_ms: number; memory_count?: number; memory_saved?: { action: string; title: string; status: string }[] }) => void;
+  onUsage?: (usage: { prompt_tokens: number | null; completion_tokens: number | null; latency_ms: number; memory_count?: number; knowledge_count?: number; memory_saved?: { action: string; title: string; status: string }[] }) => void;
   onWarning?: (message: string) => void;
   onError?: (message: string) => void;
   onPaymentRequired?: (info: PaymentRequired) => void;

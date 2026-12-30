@@ -19,7 +19,7 @@ from app.schemas import (
 
 router = APIRouter(prefix="/api/v1/conversations", tags=["conversations"])
 
-NO_MODEL_NOTICE = "消息已保存到云端。本阶段未接入 AI 模型，因此不会产生回复；模型接入在后续阶段开放。"
+NO_MODEL_NOTICE = "消息已保存到云端。当前服务端没有配置任何厂商 API Key，所以不会产生 AI 回复；配置 Key 后可真实流式回复。"
 
 
 def _owned_conversation(db, conversation_id: int, user_id: int) -> Conversation:

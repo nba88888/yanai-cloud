@@ -89,6 +89,7 @@ export default function Home() {
   const [pwdMsg, setPwdMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   const messagesRef = useRef<HTMLDivElement | null>(null);
+  const pickerRef = useRef<HTMLDivElement | null>(null);
 
   const resetSessionState = useCallback((message?: string) => {
     setUser(null);
@@ -98,6 +99,21 @@ export default function Home() {
     setNotice(null);
     setSessions([]);
     setView("chat");
+    // 这些数据都属于"上一个登录账号"：必须一起清掉，否则换账号会在同一浏览器里看到别人的用量与主题
+    setPrefs(null);
+    setUsage(null);
+    setCatalog(null);
+    setLastUsage(null);
+    setStreamText(null);
+    setStreamModel(null);
+    setPaidAsk(null);
+    setPickerOpen(false);
+    setConvQuery("");
+    // 退出登录/登录态失效后必须回到"登录"表单，且不保留上一位使用者的邮箱与密码
+    setAuthMode("login");
+    setEmail("");
+    setPassword("");
+    document.documentElement.setAttribute("data-theme", "deep-space");
     if (message) setError(message);
   }, []);
 
@@ -173,11 +189,31 @@ export default function Home() {
   useEffect(() => {
     const theme: ThemeId = prefs?.theme ?? "deep-space";
     document.documentElement.setAttribute("data-theme", theme);
+    try {
+      localStorage.setItem("yanai_theme", theme);
+    } catch {
+      /* 浏览器禁用 localStorage 时只影响首屏防闪，不影响主题本身 */
+    }
   }, [prefs?.theme]);
 
   useEffect(() => {
     messagesRef.current?.scrollTo({ top: messagesRef.current.scrollHeight });
   }, [messages, sending]);
+
+  // 模型下拉：点外部或按 Esc 关闭，避免挡住输入框
+  useEffect(() => {
+    if (!pickerOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (pickerRef.current && !pickerRef.current.contains(e.target as Node)) setPickerOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setPickerOpen(false); };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [pickerOpen]);
 
   async function submitAuth(e: React.FormEvent) {
     e.preventDefault();
@@ -271,8 +307,15 @@ export default function Home() {
       }
       setPrompt("");
 
+      // 目录还没拉到时先补拉一次：否则会把"有 Key"误判成"没 Key"，只存云端不回复
+      let activeCatalog = catalog;
+      if (!activeCatalog) {
+        activeCatalog = await api.listModels();
+        setCatalog(activeCatalog);
+      }
+
       // 没有任何已配置 Key 的厂商时，如实退回"只存云端"，不假装有回复
-      if (!catalog || catalog.configured_count === 0) {
+      if (activeCatalog.configured_count === 0) {
         const out = await api.sendMessage(id, value);
         setMessages((prev) => [...prev, out.message]);
         setNotice(out.notice);
@@ -298,8 +341,10 @@ export default function Home() {
           onMeta: (meta) => {
             setStreamModel(meta.label);
             const usedMem = meta.memory_used?.length ?? 0;
-            const extra = usedMem > 0 ? `已调用 ${usedMem} 条长期记忆` : "本次未命中长期记忆";
-            setNotice(`${extra}${meta.notice ? " · " + meta.notice : ""}`);
+            const usedKb = meta.knowledge_used?.length ?? 0;
+            const parts = [usedMem > 0 ? `已调用 ${usedMem} 条长期记忆` : "本次未命中长期记忆"];
+            if (usedKb > 0) parts.push(`已参考 ${usedKb} 份知识库片段`);
+            setNotice(`${parts.join(" · ")}${meta.notice ? " · " + meta.notice : ""}`);
           },
           onDelta: (text) => {
             acc += text;
@@ -480,7 +525,7 @@ export default function Home() {
   const filteredConversations = useMemo(() => {
     const q = convQuery.trim().toLowerCase();
     if (!q) return conversations;
-    return conversations.filter((c) => c.title.toLowerCase().includes(q));
+    return conversations.filter((c) => (c.title ?? "").toLowerCase().includes(q));
   }, [conversations, convQuery]);
 
   const totals = useMemo(() => {
@@ -724,7 +769,7 @@ export default function Home() {
 
               <div className="composerWrap">
                 <div className="modelRow">
-                  <div className="modelPickWrap">
+                  <div className="modelPickWrap" ref={pickerRef}>
                     <button className="modelSelect" type="button" onClick={() => setPickerOpen((v) => !v)}>
                       <Sparkles size={15} />
                       {modelSlug === "auto"
@@ -768,7 +813,8 @@ export default function Home() {
                     value={prompt}
                     onChange={(e) => setPrompt(e.target.value)}
                     onKeyDown={(e) => {
-                      if (e.key === "Enter" && !e.shiftKey) {
+                      // 中文/日文输入法选词时的回车是"确认候选词"，不能当成发送
+                      if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                         e.preventDefault();
                         sendMessage();
                       }
@@ -1090,24 +1136,27 @@ export default function Home() {
                       <span>亮度</span>
                       <input type="range" min={60} max={130} value={brightness}
                              onChange={(e) => setPrefs((p) => (p ? { ...p, brightness: Number(e.target.value) } : p))}
-                             onMouseUp={(e) => savePrefs({ brightness: Number((e.target as HTMLInputElement).value) })}
-                             onTouchEnd={(e) => savePrefs({ brightness: Number((e.target as HTMLInputElement).value) })} />
+                             onPointerUp={(e) => savePrefs({ brightness: Number((e.target as HTMLInputElement).value) })}
+                             onKeyUp={(e) => savePrefs({ brightness: Number((e.target as HTMLInputElement).value) })}
+                             onBlur={(e) => savePrefs({ brightness: Number((e.target as HTMLInputElement).value) })} />
                       <output>{brightness}%</output>
                     </div>
                     <div className="sliderRow">
                       <span>模糊程度</span>
                       <input type="range" min={0} max={30} value={blur}
                              onChange={(e) => setPrefs((p) => (p ? { ...p, blur: Number(e.target.value) } : p))}
-                             onMouseUp={(e) => savePrefs({ blur: Number((e.target as HTMLInputElement).value) })}
-                             onTouchEnd={(e) => savePrefs({ blur: Number((e.target as HTMLInputElement).value) })} />
+                             onPointerUp={(e) => savePrefs({ blur: Number((e.target as HTMLInputElement).value) })}
+                             onKeyUp={(e) => savePrefs({ blur: Number((e.target as HTMLInputElement).value) })}
+                             onBlur={(e) => savePrefs({ blur: Number((e.target as HTMLInputElement).value) })} />
                       <output>{blur}</output>
                     </div>
                     <div className="sliderRow">
                       <span>透明度</span>
                       <input type="range" min={0} max={90} value={transparency}
                              onChange={(e) => setPrefs((p) => (p ? { ...p, transparency: Number(e.target.value) } : p))}
-                             onMouseUp={(e) => savePrefs({ transparency: Number((e.target as HTMLInputElement).value) })}
-                             onTouchEnd={(e) => savePrefs({ transparency: Number((e.target as HTMLInputElement).value) })} />
+                             onPointerUp={(e) => savePrefs({ transparency: Number((e.target as HTMLInputElement).value) })}
+                             onKeyUp={(e) => savePrefs({ transparency: Number((e.target as HTMLInputElement).value) })}
+                             onBlur={(e) => savePrefs({ transparency: Number((e.target as HTMLInputElement).value) })} />
                       <output>{transparency}%</output>
                     </div>
                     <div className="modalActions">

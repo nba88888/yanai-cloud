@@ -15,3 +15,9 @@ frontend/tsconfig.tsbuildinfo
 
 # 第六阶段：知识库上传文件不入库
 backend/storage/
+
+# 第七阶段：Playwright 产物不入库
+frontend/test-results/
+frontend/playwright-report/
+frontend/blob-report/
+frontend/.playwright/
