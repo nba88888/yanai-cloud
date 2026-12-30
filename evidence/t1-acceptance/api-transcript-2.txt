@@ -1,0 +1,20 @@
+== 第二轮真实 HTTP 取证 ==
+A create base -> 201 id 2
+B create same URL (no file_id) -> 201 id 3
+A PATCH published_at 无时区 -> 400 {"detail": "published_at 必须是带时区的时间（UTC）"}
+A PATCH published_at 带时区 -> 200 {"expires_at": "2027-05-19T00:00:00+08:00", "expiry_basis": null, "source_status": "registered"}
+A list -> 200 count 1
+   item keys: ['created_at', 'date_unknown', 'expires_at', 'file_id', 'id', 'kind', 'note', 'owned', 'published_at', 'publisher', 'source_status', 'source_status_label', 'stale', 'status', 'title', 'trust_level', 'trust_level_meaning', 'updated_at', 'url', 'valid_days', 'valid_until', 'visibility']
+   item: {"id": 2, "kind": "official", "title": "《2026年人工智能治理白皮书》", "publisher": "中国信息通信研究院", "url": "https://www.caict.ac.cn/kxyj/qwfb/bps/202612/t20261201.htm", "file_id": null, "visibility": "private", "published_at": "2026-11-20T00:00:00+08:00", "valid_days": 180, "valid_until": null, "expires_at": "2027-05-19T00:00:00+08:00", "stale": false, "date_unknown": false, "trust_level": 4, "trust_level_meanin
+A create conversation -> 201 id 1
+psql insert message -> 0 id  ----   1 (1 row)  INSERT 0 1 
+message_id = 1
+A GET own evidence -> 200 {"message_id": 1, "truth_verdict": "sourced", "claims": [], "evidence": [], "verdict": "sourced", "disclosure": {"literal_match_meaning": "引文与原文一致（未判断语义是否支持该断言）", "registered_meaning": "用户登记，未核验"}}
+B GET A's evidence -> 404 {"detail": "消息不存在"}
+GET single source (是否存在该端点) -> 405 {"detail": "Method Not Allowed"}
+A PATCH source_status=identity_verified -> 403 {"detail": "当前版本没有任何来源核验动作，禁止写入 reachable/identity_verified"}
+A PATCH file_id=0 -> 400 {"detail": "file_id 非法"}
+A DELETE -> 200
+A DELETE again (幂等?) -> 200 {"id": 2, "status": "blocked"}
+A list after delete -> 200 count 1 statuses [('registered', None)]
+A search -> 200 hits 0
