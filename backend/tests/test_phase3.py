@@ -273,15 +273,25 @@ def test_weak_passwords_rejected_on_register(client, bad):
 
 
 def test_long_password_not_truncated_at_72_bytes(client):
+    """超过 72 字节的密码必须明确拒绝，不能靠静默截断“恰好能用”。"""
     base = "A1" + "x" * 70
     pw_a = base + "tail-alpha-9"
     pw_b = base + "tail-bravo-8"
     assert pw_a[:72] == pw_b[:72]  # 前 72 字节相同，只有 bcrypt 截断才会认为它们相等
     reg = client.post("/api/v1/auth/register", json={"email": "longpw@example.com", "password": pw_a})
-    assert reg.status_code == 201
-    client.post("/api/v1/auth/logout", headers={"X-CSRF-Token": reg.json()["csrf_token"]})
-    assert client.post("/api/v1/auth/login", json={"email": "longpw@example.com", "password": pw_b}).status_code == 401
-    assert client.post("/api/v1/auth/login", json={"email": "longpw@example.com", "password": pw_a}).status_code == 200
+    assert reg.status_code == 422
+    assert "72" in reg.json()["detail"]
+    # 73 字节以上的两个密码都不会被注册，因此不可能出现“前 72 字节相同就能登录”
+    assert client.post("/api/v1/auth/register", json={"email": "longpw@example.com", "password": pw_b}).status_code == 422
+
+    # 正好 72 字节仍然允许，且相邻的 73 字节密码登不进去
+    pw72 = "A1" + "y" * 70
+    assert len(pw72.encode()) == 72
+    ok = client.post("/api/v1/auth/register", json={"email": "exact72@example.com", "password": pw72})
+    assert ok.status_code == 201
+    client.post("/api/v1/auth/logout", headers={"X-CSRF-Token": ok.json()["csrf_token"]})
+    assert client.post("/api/v1/auth/login", json={"email": "exact72@example.com", "password": pw72 + "Z"}).status_code == 401
+    assert client.post("/api/v1/auth/login", json={"email": "exact72@example.com", "password": pw72}).status_code == 200
 
 
 # ---------- 安全日志 ----------
