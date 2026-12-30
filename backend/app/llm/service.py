@@ -1,15 +1,24 @@
 """模型路由、重试、备用模型与用量记账。"""
 
+import asyncio
 import time
 from dataclasses import dataclass
 from typing import AsyncIterator
 
+import httpx
 from sqlalchemy.orm import Session as OrmSession
 
-from app.llm.client import ModelNotConfigured, UpstreamError, StreamChunk, api_key_for, stream_chat
+from app.llm.client import ModelNotConfigured, StreamChunk, UpstreamError, api_key_for, stream_chat
 from app.llm.registry import BY_SLUG, MODELS, PROVIDERS, ModelSpec
 from app.models import ModelUsage
 from app.sessions import utcnow
+
+
+class StreamInterrupted(RuntimeError):
+    """已经向客户端吐出部分内容后上游中断。
+
+    这时绝不能重试：重试会把同样的前缀再发一遍（内容重复），也会产生第二次付费调用。
+    """
 
 
 @dataclass
@@ -57,26 +66,59 @@ def build_messages(system_prompt: str | None, history: list[dict]) -> list[dict]
     return msgs
 
 
+def is_retryable(exc: Exception) -> bool:
+    """只有“再试一次可能成功”的错误才重试/切换备用，避免给明确错误白烧一次付费调用。
+
+    可重试：429 限流、408/409/425、5xx、网络与超时类错误。
+    不重试：400/401/403/404/413/422 等配置或请求本身的问题——重试只会重复失败并多花一次钱。
+    """
+    if isinstance(exc, UpstreamError):
+        status = exc.status
+        return status in (408, 409, 425, 429) or status >= 500
+    return isinstance(exc, (httpx.TransportError, httpx.TimeoutException))
+
+
 async def stream_with_fallback(
-    spec: ModelSpec, messages: list[dict], attempts: int = 2
+    spec: ModelSpec,
+    messages: list[dict],
+    attempts: int = 2,
+    retry_backoff: float = 0.5,
 ) -> AsyncIterator[tuple[StreamChunk, ModelSpec]]:
-    """主模型失败自动重试一次；仍失败且有备用模型则切换，并在事件里说明。"""
+    """主模型失败按需重试；仍失败且有备用模型则切换，并在事件里说明。
+
+    两条硬约束：
+    1. 只有可重试错误才重试/切换（见 is_retryable）。
+    2. 一旦已经向调用方吐出过内容，就不再重试也不再切换，直接抛 StreamInterrupted，
+       否则用户会看到重复内容、厂商也会被计费两次。
+    """
     last_error: Exception | None = None
     for attempt in range(attempts):
+        emitted = 0
         try:
             async for chunk in stream_chat(spec, messages):
+                if chunk.delta:
+                    emitted += len(chunk.delta)
                 yield chunk, spec
             return
         except ModelNotConfigured:
             raise
-        except (UpstreamError, Exception) as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
             last_error = exc
+            if emitted:
+                raise StreamInterrupted(
+                    f"{spec.label} 在输出 {emitted} 字后中断，已停止重试以避免重复内容与重复计费"
+                ) from exc
+            if not is_retryable(exc):
+                raise
             if attempt + 1 < attempts:
+                await asyncio.sleep(retry_backoff * (attempt + 1))
                 continue
+
     backup = backup_for(spec)
     if backup is None:
         raise last_error if last_error else RuntimeError("模型调用失败")
-    yield StreamChunk(delta=""), backup  # 占位，调用方据 spec 变化识别已切换
+    # 先把失败原因交给调用方（用于给失败的模型记一条失败用量），再流备用模型的内容
+    yield StreamChunk(delta="", failure=str(last_error)[:200]), backup
     async for chunk in stream_chat(backup, messages):
         yield chunk, backup
 

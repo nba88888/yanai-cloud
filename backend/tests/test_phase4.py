@@ -112,10 +112,16 @@ def test_upstream_failure_switches_to_backup_model(db_session, user_factory):
     assert text.startswith("你好")
 
     db_session.expire_all()
-    row = db_session.execute(select(ModelUsage).where(ModelUsage.conversation_id == cid)).scalars().one()
-    assert row.fallback_from == "openai/gpt-4o-mini"
-    assert row.model_slug != "openai/gpt-4o-mini"
-    assert row.status in ("ok", "partial")
+    rows = db_session.execute(
+        select(ModelUsage).where(ModelUsage.conversation_id == cid).order_by(ModelUsage.id)
+    ).scalars().all()
+    # 失败的主模型与成功的备用模型都要留痕，不能只留成功那条
+    assert len(rows) == 2
+    primary, backup = rows
+    assert primary.model_slug == "openai/gpt-4o-mini" and primary.status == "failed"
+    assert backup.fallback_from == "openai/gpt-4o-mini"
+    assert backup.model_slug != "openai/gpt-4o-mini"
+    assert backup.status in ("ok", "partial")
 
 
 def test_auto_route_picks_configured_model(user_factory):

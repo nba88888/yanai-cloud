@@ -33,7 +33,7 @@ class UpstreamError(RuntimeError):
 class Usage:
     prompt_tokens: int | None = None
     completion_tokens: int | None = None
-    source: str = "provider"  # provider / missing
+    source: str = "missing"  # provider / missing：只有厂商真的返回了 usage 才标 provider
 
 
 @dataclass
@@ -42,6 +42,9 @@ class StreamChunk:
     usage: Usage = field(default_factory=Usage)
     raw_model: str | None = None
     done: bool = False
+    # 非空表示“上一个模型调用失败、即将切换到备用模型”，failure 里是失败原因。
+    # 调用方据此为失败的模型单独记一条失败用量，账目才不会把备用模型的成功盖住。
+    failure: str | None = None
 
 
 def base_url_for(provider: str) -> str:

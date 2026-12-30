@@ -80,6 +80,11 @@ async def chat_stream(
             yield _sse({"type": "meta", "model": spec.slug, "label": spec.label,
                         "provider": spec.provider_label, "fallback_from": None})
             async for chunk, used_spec in stream_with_fallback(spec, messages):
+                if chunk.failure and used_spec.slug != active_spec.slug:
+                    # 主模型这次失败也要单独记账：否则用量表里只剩下备用模型的成功记录，
+                    # 看不出真实发生过的失败调用（也无法评估切换频率）
+                    record_usage(db, user.id, conv.id, active_spec, None, None, "missing",
+                                 int((time.monotonic() - started) * 1000), "failed", chunk.failure)
                 if used_spec.slug != active_spec.slug:
                     active_spec = used_spec
                     fallback_from = spec.slug

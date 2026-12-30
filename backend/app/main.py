@@ -11,7 +11,10 @@ from app.routers import auth, chat, conversations, health, models as models_rout
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("yanai")
 
-app = FastAPI(title=settings.app_name, version="0.3.0")
+APP_VERSION = "0.4.0"
+APP_STAGE = "phase4-model-layer"
+
+app = FastAPI(title=settings.app_name, version=APP_VERSION)
 
 # CORS 只放行配置里明确列出的来源，不使用 *
 app.add_middleware(
@@ -33,7 +36,7 @@ app.include_router(conversations.router)
 
 @app.get("/api/v1")
 def api_root():
-    return {"name": "盐AI", "version": "0.4.0", "stage": "phase4-model-layer", "auth": "httpOnly-cookie"}
+    return {"name": "盐AI", "version": APP_VERSION, "stage": APP_STAGE, "auth": "httpOnly-cookie"}
 
 
 @app.on_event("startup")

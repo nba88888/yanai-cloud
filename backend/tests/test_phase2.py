@@ -4,6 +4,7 @@ from urllib.parse import quote
 
 from sqlalchemy import select, text
 
+from app.main import APP_STAGE, APP_VERSION
 from app.models import Message, User
 
 
@@ -148,4 +149,7 @@ def test_cors_restricted_origin(client):
 
 def test_health_endpoints(client):
     assert client.get("/health").json()["ok"] is True
-    assert client.get("/api/v1").json()["stage"] == "phase3-auth-sessions"
+    root = client.get("/api/v1").json()
+    # 阶段标识跟主入口常量对齐，避免每次分支推进都要手改测试里的字面量
+    assert root["stage"] == APP_STAGE
+    assert root["version"] == APP_VERSION
