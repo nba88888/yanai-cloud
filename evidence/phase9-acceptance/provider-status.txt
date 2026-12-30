@@ -1,0 +1,14 @@
+== 三家需 Key 通道的实际连接状态（服务端判定） ==
+register -> 201
+models -> 200 total 15
+   openrouter/auto                        configured=False free_tier=False key_env=OPENROUTER_API_KEY
+   groq/llama-3-3-70b                     configured=False free_tier=False key_env=GROQ_API_KEY
+   openrouter/free                        configured=False free_tier=True key_env=OPENROUTER_API_KEY
+   openrouter/glm-5.3-free                configured=False free_tier=True key_env=OPENROUTER_API_KEY
+   openrouter/nemotron-lightning-free     configured=False free_tier=True key_env=OPENROUTER_API_KEY
+   openrouter/gemma-4-31b-free            configured=False free_tier=True key_env=OPENROUTER_API_KEY
+   groq/gpt-oss-120b                      configured=False free_tier=True key_env=GROQ_API_KEY
+   groq/gpt-oss-20b                       configured=False free_tier=True key_env=GROQ_API_KEY
+   google/gemini-2.0-flash                configured=False free_tier=True key_env=GEMINI_API_KEY
+usage summary -> 404 {"detail": "Not Found"}
+POST chat/stream model=groq/gpt-oss-120b -> 409 {"detail": "Groq 未配置 API Key（服务端环境变量 GROQ_API_KEY），该模型暂不可用"}

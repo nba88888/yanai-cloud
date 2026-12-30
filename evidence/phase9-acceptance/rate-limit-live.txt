@@ -1,0 +1,8 @@
+== 真实 429 限流现场（连续并发，只打免密钥免费通道）==
+register -> 201
+conversation -> 201 5
+  #0 http=200 model=pollinations/openai-fast chars=3 2.7s error=null
+  #1 http=200 model=pollinations/openai-fast chars=0 1.6s error={"type": "error", "message": "免费模型限流（上游 429 Too Many Requests），请稍后重试或换用其它免费模型。"}
+  #2 http=200 model=pollinations/openai-fast chars=0 1.6s error={"type": "error", "message": "免费模型限流（上游 429 Too Many Requests），请稍后重试或换用其它免费模型。"}
+  #3 http=200 model=pollinations/openai-fast chars=0 1.6s error={"type": "error", "message": "免费模型限流（上游 429 Too Many Requests），请稍后重试或换用其它免费模型。"}
+usage summary -> 200 {"by_model": [{"model_slug": "pollinations/openai-fast", "calls": 4, "prompt_tokens": 69, "completion_tokens": 5, "avg_latency_ms": 1575}], "recent": [{"model_slug": "pollinations/openai-fast", "provider": "pollinations", "status": "ok", "prompt_tokens": 69, "completion_tokens": 5, "usage_source": "provider", "latency_ms": 2620, "fallback_from": null, "created_at": "2026-12-30T09:51:57.374168+08:00", "error": null}, {"model_slug": "pollinations/openai-fast", "provider": "pollinations", "status":

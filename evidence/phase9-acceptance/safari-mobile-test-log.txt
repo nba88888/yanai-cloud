@@ -1,0 +1,6 @@
+UA: Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Mobile/15E148 Safari/604.1
+engine: Apple Computer, Inc.
+viewport: [430, 740, 3]
+turn[用一句话说明盐AI免费模型策] 7.7s tail: tokens / 输出 56 tokens / 6569 ms / Nemotron 3.5 Lightning（免密钥） / 本次用量：输入 72 / 输出 56 tokens，耗时 6569 ms / 新对话 /  新对话 / 自动选择模型 /  / 盐AI v0.7.0 专业工作台 · 对话、记忆、文件与主题设置均真实存储在 PostgreSQL · 未配置 Key 的模型明确显示未连接
+turn[刚才你说的是什么策略？请复述] 4.6s tail: okens / 输出 76 tokens / 2458 ms / Nemotron 3.5 Lightning（免密钥） / 本次用量：输入 151 / 输出 76 tokens，耗时 2458 ms / 新对话 /  新对话 / 自动选择模型 /  / 盐AI v0.7.0 专业工作台 · 对话、记忆、文件与主题设置均真实存储在 PostgreSQL · 未配置 Key 的模型明确显示未连接
+after reload contains turn1&2: False usage rows: 0
