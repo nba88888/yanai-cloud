@@ -10,6 +10,10 @@ import KnowledgeBase from "@/components/KnowledgeBase";
 import MemoryCenter from "@/components/MemoryCenter";
 import DeviceCenter from "@/components/DeviceCenter";
 import {
+  LAST_CONVERSATION_KEY, parseConversationId, pickRestoreConversationId,
+  readConversationIdFromSearch, withConversationId,
+} from "@/lib/session-restore";
+import {
   ApiError, api, streamChat, type PaymentRequired, type Preferences, type PreferencePatch,
   type ThemeId, type WallpaperId, type Conversation, type Message, type ModelCatalog,
   type Session, type UsageSummary, type User,
@@ -57,6 +61,8 @@ export default function Home() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [loadingConv, setLoadingConv] = useState(false);
+  // 第十阶段：刷新后自动恢复上次对话期间的占位状态，避免先闪一下欢迎页
+  const [restoring, setRestoring] = useState(true);
   const [sending, setSending] = useState(false);
   const [prompt, setPrompt] = useState("");
   const [convQuery, setConvQuery] = useState("");
@@ -91,6 +97,25 @@ export default function Home() {
 
   const messagesRef = useRef<HTMLDivElement | null>(null);
 
+  /** 记住/清除"最后打开的对话"：localStorage 兜底 + URL 里的 ?c=<id> 为准 */
+  const rememberConversation = useCallback((id: number | null) => {
+    try {
+      if (id === null) window.localStorage.removeItem(LAST_CONVERSATION_KEY);
+      else window.localStorage.setItem(LAST_CONVERSATION_KEY, String(id));
+    } catch {
+      /* 隐私模式或存储被禁用时忽略，不影响主流程 */
+    }
+    try {
+      const next = withConversationId(window.location.search, id);
+      window.history.replaceState(
+        window.history.state, "",
+        `${window.location.pathname}${next}${window.location.hash}`,
+      );
+    } catch {
+      /* 忽略 replaceState 失败 */
+    }
+  }, []);
+
   const resetSessionState = useCallback((message?: string) => {
     setUser(null);
     setConversations([]);
@@ -99,8 +124,9 @@ export default function Home() {
     setNotice(null);
     setSessions([]);
     setView("chat");
+    rememberConversation(null);
     if (message) setError(message);
-  }, []);
+  }, [rememberConversation]);
 
   const handleAuthError = useCallback((err: unknown) => {
     if (err instanceof ApiError && err.status === 401) {
@@ -159,12 +185,20 @@ export default function Home() {
       try {
         const me = await api.me();
         setUser(me);
-        await Promise.all([loadConversations(), loadCatalog(), loadPrefs()]);
+        const [list] = await Promise.all([loadConversations(), loadCatalog(), loadPrefs()]);
+        // 第十阶段：刷新后按 URL ?c= > localStorage > 最新一条的顺序恢复上次对话
+        const target = pickRestoreConversationId(
+          list.map((c) => c.id),
+          readConversationIdFromSearch(window.location.search),
+          parseConversationId(window.localStorage.getItem(LAST_CONVERSATION_KEY)),
+        );
+        if (target !== null) await openConversation(target);
       } catch (err) {
         if (!(err instanceof ApiError && (err.status === 401 || err.status === 0))) {
           setError(err instanceof Error ? err.message : "初始化失败");
         }
       } finally {
+        setRestoring(false);
         setBooting(false);
       }
     })();
@@ -190,7 +224,13 @@ export default function Home() {
         : await api.register(email.trim(), password);
       setUser(out.user);
       setPassword("");
-      await Promise.all([loadConversations(), loadCatalog(), loadPrefs()]);
+      const [list] = await Promise.all([loadConversations(), loadCatalog(), loadPrefs()]);
+      const target = pickRestoreConversationId(
+        list.map((c) => c.id),
+        readConversationIdFromSearch(window.location.search),
+        parseConversationId(window.localStorage.getItem(LAST_CONVERSATION_KEY)),
+      );
+      if (target !== null) await openConversation(target);
     } catch (err) {
       reportError(err, authMode === "login" ? "登录失败" : "注册失败");
     } finally {
@@ -210,6 +250,7 @@ export default function Home() {
   async function openConversation(id: number) {
     setView("chat");
     setCurrentId(id);
+    rememberConversation(id);
     setNotice(null);
     setLoadingConv(true);
     setError(null);
@@ -219,6 +260,11 @@ export default function Home() {
     } catch (err) {
       reportError(err, "加载对话内容失败");
       setMessages([]);
+      // 恢复失败（例如对话已被删除）：清掉记住的 id，回落到列表最新一条
+      if (err instanceof ApiError && err.status === 404) {
+        rememberConversation(null);
+        setCurrentId(null);
+      }
     } finally {
       setLoadingConv(false);
     }
@@ -231,6 +277,7 @@ export default function Home() {
       const conv = await api.createConversation();
       setConversations((prev) => [conv, ...prev]);
       setCurrentId(conv.id);
+      rememberConversation(conv.id);
       setMessages([]);
       setNotice(null);
     } catch (err) {
@@ -247,6 +294,7 @@ export default function Home() {
         setCurrentId(null);
         setMessages([]);
         setNotice(null);
+        rememberConversation(null);
       }
     } catch (err) {
       reportError(err, "删除对话失败");
@@ -665,7 +713,9 @@ export default function Home() {
 
           {view === "chat" && (
             <>
-              {currentId === null ? (
+              {restoring ? (
+                <div className="loadingRow"><Loader2 className="spin" size={16} /> 正在恢复上次对话…</div>
+              ) : currentId === null && conversations.length === 0 ? (
                 <div className="welcome">
                   <div className="spark"><Sparkles size={25} /></div>
                   <h1>让全球 AI，成为你的工作伙伴。</h1>
@@ -681,6 +731,8 @@ export default function Home() {
                     <button className="quickChip" onClick={() => setView("settings")}>切换主题与壁纸</button>
                   </div>
                 </div>
+              ) : currentId === null || loadingConv ? (
+                <div className="loadingRow"><Loader2 className="spin" size={16} /> 正在打开对话…</div>
               ) : (
                 <div className="messages" ref={messagesRef}>
                   {loadingConv && <div className="loadingRow"><Loader2 className="spin" size={16} /> 加载消息中…</div>}
