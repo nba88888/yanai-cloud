@@ -315,12 +315,14 @@ def test_command_with_shell_metacharacters_is_rejected(client, user_factory):
 
 
 def test_command_catalog_exposed_to_frontend_is_documented():
-    """白名单必须能被前端和协议文档读到，避免界面提示与实际放行范围不一致。"""
+    """白名单必须能被前端和协议文档读到，且通用解释器确实不在其中。"""
     names = set(svc.COMMAND_CATALOG)
     assert {"whoami", "dir", "type", "tasklist"} <= names
-    assert {"del", "powershell", "shutdown"} <= names
+    assert {"del", "rmdir", "shutdown", "taskkill", "sc"} <= names
     read_only = {k for k, v in svc.COMMAND_CATALOG.items() if v["tier"] == "read"}
     dangerous = {k for k, v in svc.COMMAND_CATALOG.items() if v["tier"] == "dangerous"}
     assert read_only and dangerous and not (read_only & dangerous)
     assert "whoami" in read_only and "del" in dangerous and "del" not in read_only
+    for interpreter in ("powershell", "cmd", "wmic", "python", "net", "reg", "format", "diskpart"):
+        assert interpreter not in names, interpreter
     assert svc.DANGEROUS_CAPABILITY == "dangerous_command"

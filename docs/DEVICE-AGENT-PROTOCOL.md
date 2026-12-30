@@ -119,19 +119,38 @@ payload 超过 16KB 直接 413。
 
 ### 6.1 命令白名单（云端强制，不依赖设备端自觉）
 
-`command` 不是"任意命令行"，云端只放行下面目录里的命令名，参数必须整串匹配对应模式：
+`command` 不是"任意命令行"。云端只放行下表这 13 个固定动作，
+命令名、参数个数、参数格式、路径范围逐项写死；**通用解释器一律不在白名单**：
 
-| 档位 | 命令 | 说明 |
+| 档位 | 命令 | 参数约束 |
 |---|---|---|
-| read（只读） | `whoami` `hostname` `ver` `systeminfo` `ipconfig` `tasklist` `dir` `type` `python` | 参数只允许 `/all`、`/fo csv` 这类固定形式或单个绝对路径 |
-| dangerous（危险） | `shutdown` `taskkill` `net` `reg` `sc` `del` `rmdir` `format` `diskpart` `powershell` `cmd` `wmic` `schtasks` `bcdedit` `netsh` | 必须设备注册时声明 `capabilities` 含 `dangerous_command`，且审批带 `confirm=true` |
+| read（只读，仍需审批） | `whoami` `hostname` `ver` `systeminfo` | 不允许任何参数 |
+| read | `ipconfig` | 只允许 `/all`，禁止 `/release` `/renew` `/flushdns` |
+| read | `tasklist` | 只允许 `/fo table` `/fo csv` `/fo list`，禁止 `/v` `/s` `/svc` |
+| read | `dir` `type` | 单个绝对路径（`C:\...` 或带引号），禁通配符、禁 `..`、禁 UNC |
+| dangerous（危险） | `shutdown` | 只允许 `/s` 与可选 `/t 数字`，禁止 `/r` `/a` `/h` |
+| dangerous | `taskkill` | 只允许 `/pid 数字` 或 `/im 进程名`，可加 `/f` |
+| dangerous | `sc` | 只允许 `query|start|stop <服务名>`，禁止 `delete` `/create` |
+| dangerous | `del` `rmdir` | 单个绝对路径（`rmdir` 可加 `/s /q`），禁通配符、禁 `..`、禁系统目录 |
 
-- 命令名为空、超过 260 字符、含换行或 `| & ; < > ^ %` 元字符 → 422。
-- 命令名不在目录内 → 422「命令不在云端白名单内」。
-- 危险命令但设备没声明 `dangerous_command` → 422「设备未声明 dangerous_command 能力」。
-- 即使落在 read 档，`command` 任务的风险等级也统一按 `write` 处理，**必须用户批准**才下发；
-  这样"只读命令"也不会绕过审批门静默执行。
-- 规范化后的 `payload.command` 会写回库，并附带 `command_name` 字段，便于审计与前端展示。
+明确被移除、不能再下发的命令（都是"能借参数执行任意东西"的入口）：
+`powershell` `cmd` `wmic` `python` `mshta` `rundll32` `cscript` `bitsadmin`
+以及 `net` `reg` `format` `diskpart` `schtasks` `bcdedit` `netsh`。
+
+拒绝规则（任何一条命中都返回 422，任务不会进入队列）：
+
+- 命令名为空、超过 260 字符、含换行或 `| & ; < > ^ % ` $` 任一字符。
+- 命令名不在上表（含上表被移除的命令）→「命令不在云端白名单内」。
+- 参数整串不匹配该命令的模式，或参数个数超过上限 →「参数不符合白名单模式 / 参数过多」。
+- 路径含 `..`、含 `*` `?`、以 `\\` 开头、用正斜杠、或不是盘符绝对路径。
+- `del` / `rmdir` 指向系统目录（`C:\`、`C:\Windows`、`C:\Program Files`、`C:\ProgramData` 及其子路径）→「不能作用于系统目录」。
+- 危险命令但设备没声明 `dangerous_command` →「设备未声明 dangerous_command 能力」。
+- 即便落在 read 档，`command` 任务的风险等级也统一按 `write` 处理，**必须用户批准**才下发；
+  危险命令在审批时还必须带 `confirm=true`。也就是说，`confirm=true` 只是第二道确认，
+  **不能替代白名单和能力声明**。
+
+云端还会把白名单与拒绝字符随设备列表一起返回（`GET /api/v1/devices` 的 `command_policy`），
+前端展示的就是真实生效的规则，不存在"界面写一套、后端放另一套"。
 
 ## 7. 状态机
 
@@ -161,6 +180,22 @@ payload 超过 16KB 直接 413。
 本机已有的 YAN AI Bridge（`C:\Users\Administrator\YAN-AI-Agent`）已经具备同等能力
 （六工具 MCP、异步任务队列、`pending_approval` 审批、审计轮转），但没有实现上面的
 "设备令牌"这一层——它目前用 admin/bridge 令牌 + 本机回环。
+
+**必须说清楚的三件事：**
+
+1. 云端**不执行**任何命令。平台侧只有配对、排队、审批、回执、超时和审计，
+   真正的命令执行发生在设备端程序里，云端一行代码都跑不到你的电脑上。
+2. Windows Bridge **尚未接入**设备令牌协议，所以现在「Windows 电脑助手」只能完成
+   "配对 → 下发 → 审批 → 回执"的协议闭环，**不能远程控制电脑**；
+   设备列表里显示"在线"只代表它在按协议发心跳，不代表它能执行任务。
+3. 接口自查字段可直接验证：`GET /api/v1/devices` 返回
+   `executor.cloud_protocol = "ready"`、`executor.windows_bridge = "not_implemented"`、
+   `executor.can_control_computer = false`。等 Bridge 真的按本协议实现并自报 `ready` 之前，
+   任何"电脑控制已可用"的说法都是不成立的。
+
+设备端程序接上之后，命令还需要过两道本机闸门：Bridge 侧的**本机白名单**（只允许它自己声明支持的
+命令族）和系统的**权限边界**（不该用它所在账户能做的事一律拒绝）。云端白名单只是第一道闸，
+它保证"下发的不是任意脚本"，不能保证"设备端一定安全执行"。
 
 要接进平台，Bridge 侧只需增加一个适配器：
 

@@ -114,10 +114,125 @@ COMMAND_CATALOG: dict[str, dict] = {
 }
 DANGEROUS_CAPABILITY = "dangerous_command"
 MAX_COMMAND_CHARS = 260
+MAX_COMMAND_ARGS = 3
+
+# 通用解释器一律不收录：powershell / cmd / wmic / python / mshta / rundll32 只要允许传脚本，
+# 白名单就形同虚设（`powershell -c <任意脚本>` 与直接给 shell 没有区别）。
+# 这里只保留命令名、参数个数、参数格式都固定的动作。
+_WIN_PATH = r'("[^"]{1,200}"|[A-Za-z]:\\[^"|&;<>^%`$\r\n*?]{0,200})'
+_PROTECTED_ROOTS = (
+    "c:\\windows",
+    "c:\\program files",
+    "c:\\program files (x86)",
+    "c:\\programdata",
+    "c:\\",
+)
+
+COMMAND_CATALOG: dict[str, dict] = {
+    # ---- 只读：无副作用，但同样必须用户批准后才下发 ----
+    "whoami": {"tier": "read", "max_args": 0, "args": r"", "desc": "当前登录用户"},
+    "hostname": {"tier": "read", "max_args": 0, "args": r"", "desc": "主机名"},
+    "ver": {"tier": "read", "max_args": 0, "args": r"", "desc": "Windows 版本"},
+    "systeminfo": {"tier": "read", "max_args": 0, "args": r"", "desc": "系统概况"},
+    "ipconfig": {"tier": "read", "max_args": 1, "args": r"(/all)?", "desc": "网络配置（只允许 /all）"},
+    "tasklist": {
+        "tier": "read",
+        "max_args": 2,
+        "args": r"(/fo (table|csv|list))?",
+        "desc": "进程列表（只允许 /fo table|csv|list）",
+    },
+    "dir": {"tier": "read", "max_args": 1, "args": _WIN_PATH, "path_args": (0,), "desc": "列目录（单个绝对路径）"},
+    "type": {"tier": "read", "max_args": 1, "args": _WIN_PATH, "path_args": (0,), "desc": "查看文本文件（单个绝对路径）"},
+    # ---- 危险：设备必须声明 dangerous_command，审批还要 confirm=true，参数逐项受限 ----
+    "shutdown": {
+        "tier": "dangerous",
+        "max_args": 3,
+        "args": r"/s( /t [0-9]{1,5})?",
+        "desc": "关机（只允许 /s [/t 秒]）",
+    },
+    "taskkill": {
+        "tier": "dangerous",
+        "max_args": 3,
+        "args": r"(/pid [0-9]{1,7}|/im [A-Za-z0-9_.-]{1,64})( /f)?",
+        "desc": "结束进程（只允许 /pid 数字 或 /im 进程名，可加 /f）",
+    },
+    "sc": {
+        "tier": "dangerous",
+        "max_args": 2,
+        "args": r"(query|start|stop) [A-Za-z0-9_.-]{1,64}",
+        "desc": "服务控制（只允许 query/start/stop 单个服务名）",
+    },
+    "del": {
+        "tier": "dangerous",
+        "max_args": 1,
+        "args": _WIN_PATH,
+        "path_args": (0,),
+        "protected_guard": True,
+        "desc": "删除单个文件（禁通配符、禁系统目录）",
+    },
+    "rmdir": {
+        "tier": "dangerous",
+        "max_args": 3,
+        "args": _WIN_PATH + r"( /s)?( /q)?",
+        "path_args": (0,),
+        "protected_guard": True,
+        "desc": "删除目录（禁通配符、禁系统目录，可加 /s /q）",
+    },
+}
+
+# 命令行里一律不允许出现的字符：管道、重定向、串联、变量展开、反引号、命令替换
+COMMAND_FORBIDDEN_CHARS = "|&;<>^%`$"
+
+
+def _split_args(args: str) -> list[str]:
+    """按空白切分参数，双引号内的空格不切分。"""
+    tokens, buf, quoted = [], [], False
+    for ch in args:
+        if ch == '"':
+            quoted = not quoted
+            buf.append(ch)
+        elif ch.isspace() and not quoted:
+            if buf:
+                tokens.append("".join(buf))
+                buf = []
+        else:
+            buf.append(ch)
+    if buf:
+        tokens.append("".join(buf))
+    return tokens
+
+
+def _check_path_arg(value: str, *, destructive: bool) -> None:
+    """路径参数的额外约束：禁穿越、禁通配符、禁 UNC、破坏性命令禁系统目录。"""
+    path = value.strip().strip('"')
+    if not path:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "路径参数不能为空")
+    if "*" in path or "?" in path:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "路径不允许通配符")
+    if ".." in path.split("\\"):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "路径不允许包含 .. 穿越")
+    if path.startswith("\\\\"):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "不允许 UNC 网络路径")
+    if "/" in path:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "路径请使用 Windows 反斜杠形式")
+    if _is_relative_path(path):
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "路径必须是盘符绝对路径（如 C:\\tmp\\a.txt）",
+        )
+
+
+def _is_relative_path(path: str) -> bool:
+    # 盘符根目录 `C:\` 本身也算绝对路径，交给 protected_guard 单独判
+    return re.match(r"^[A-Za-z]:\\", path) is None
 
 
 def validate_command(raw: str, device_capabilities: list[str] | None = None) -> tuple[str, str]:
-    """校验命令名与参数，返回 (risk, 规范化命令)。不在白名单、参数不合规、危险命令未获能力声明一律拒绝。"""
+    """校验命令名与参数，返回 (risk, 规范化命令)。
+
+    拒绝口径：非白名单命令、参数个数/格式不符、含管道或变量等元字符、
+    路径穿越或通配符、破坏性命令指向系统目录、危险命令但设备未声明能力。
+    """
     text_value = (raw or "").strip()
     if not text_value:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "缺少必填字段：command")
@@ -125,21 +240,49 @@ def validate_command(raw: str, device_capabilities: list[str] | None = None) -> 
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "命令过长")
     if "\n" in text_value or "\r" in text_value:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "命令不能包含换行")
-    name, _, rest = text_value.partition(" ")
-    name_l = name.lower()
-    spec = COMMAND_CATALOG.get(name_l)
+    hits = sorted({ch for ch in text_value if ch in COMMAND_FORBIDDEN_CHARS})
+    if hits:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            f"命令不允许包含 {' '.join(hits)} 等字符（禁止管道、重定向、串联和变量展开）",
+        )
+    match = re.fullmatch(r"(\S+)(?:\s+(.*))?", text_value)
+    name = match.group(1).lower()
+    args = re.sub(r"\s+", " ", (match.group(2) or "").strip())
+    spec = COMMAND_CATALOG.get(name)
     if spec is None:
         allowed = "、".join(sorted(COMMAND_CATALOG))
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_ENTITY,
-            f"命令不在云端白名单内：{name_l[:32]}；当前只放行 {allowed}",
+            f"命令不在云端白名单内：{name[:32]}；当前只放行 {allowed}（通用解释器如 powershell/cmd/wmic 一律禁止）",
         )
-    args = rest.strip()
-    if not re.fullmatch(spec["args_pattern"], args):
+    if not re.fullmatch(spec["args"], args):
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_ENTITY,
-            f"命令参数不符合白名单模式：{name_l} {args[:80]}",
+            f"命令参数不符合白名单模式：{name} {args[:80]}",
         )
+    tokens = _split_args(args)
+    if len(tokens) > spec.get("max_args", MAX_COMMAND_ARGS):
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            f"命令参数过多：{name} 最多 {spec.get('max_args', MAX_COMMAND_ARGS)} 个参数",
+        )
+    for index in spec.get("path_args", ()):
+        if index >= len(tokens):
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, f"{name} 需要一个路径参数")
+        _check_path_arg(tokens[index], destructive=bool(spec.get("protected_guard")))
+        if spec.get("protected_guard"):
+            path_l = tokens[index].strip().strip('"').lower()
+            for root in _PROTECTED_ROOTS:
+                if len(root) == 3:  # 盘符根目录：只禁止直接作用于整个盘
+                    hit = path_l == root
+                else:
+                    hit = path_l == root or path_l.startswith(root + "\\")
+                if hit:
+                    raise HTTPException(
+                        status.HTTP_422_UNPROCESSABLE_ENTITY,
+                        f"{name} 不能作用于系统目录：{tokens[index][:80]}",
+                    )
     if spec["tier"] == "dangerous":
         caps = [str(c) for c in (device_capabilities or [])]
         if DANGEROUS_CAPABILITY not in caps:
@@ -151,7 +294,7 @@ def validate_command(raw: str, device_capabilities: list[str] | None = None) -> 
     else:
         # 命令一律至少需要审批：即使命令本身只读，也不允许未经用户授权就执行
         risk = "write"
-    normalized = name_l if not args else f"{name_l} {args}"
+    normalized = name if not args else f"{name} {args}"
     return risk, normalized
 
 

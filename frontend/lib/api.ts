@@ -184,6 +184,19 @@ export type Device = {
   created_at: string;
   pending_approval: number;
 };
+export type DeviceExecutor = {
+  cloud_protocol: "ready" | "unavailable";
+  windows_bridge: "not_implemented" | "ready";
+  can_control_computer: boolean;
+  explain: string;
+};
+export type DeviceCommandPolicy = {
+  max_chars: number;
+  dangerous_capability: string;
+  catalog: Record<string, { tier: "read" | "dangerous"; max_args: number; desc: string }>;
+  forbidden_chars: string;
+  note: string;
+};
 export type DeviceList = {
   devices: Device[];
   kinds: DeviceKind[];
@@ -192,6 +205,8 @@ export type DeviceList = {
   risk_labels?: Record<string, string>;
   approval_ttl_minutes?: number;
   max_read_attempts?: number;
+  executor?: DeviceExecutor;
+  command_policy?: DeviceCommandPolicy;
   note: string;
 };
 export type PairCode = { code: string; expires_at: string; ttl_minutes: number; note: string };

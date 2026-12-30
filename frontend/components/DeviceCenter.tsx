@@ -191,8 +191,10 @@ export default function DeviceCenter({ open, onAuthError, onToast }: Props) {
           </p>
           <p className="cardHint" data-testid="bridge-disclaimer">
             当前状态：云端协议已完成（配对、令牌、队列、审批、回执、审计都可实际运行）；
-            Windows Bridge 设备端程序尚未接入，所以这里现在还不能远程控制电脑 ——
-            只有你本机运行了设备端程序、设备显示在线之后，指令才会真的执行。
+            Windows Bridge 设备端程序尚未接入（后端返回{" "}
+            <code>{data?.executor?.windows_bridge ?? "not_implemented"}</code>，
+            可控制电脑={String(data?.executor?.can_control_computer ?? false)}），
+            所以这里现在还不能远程控制电脑 —— 只有你本机运行了设备端程序、设备显示在线之后，指令才会真的执行。
           </p>
         </div>
         <button className="secondaryButton" style={{ maxWidth: 140 }} onClick={() => void load()}>
@@ -212,10 +214,11 @@ export default function DeviceCenter({ open, onAuthError, onToast }: Props) {
       <div className="grid2">
         <div className="card">
           <div className="cardHead"><Monitor size={15} /><b>设备</b></div>
-          <p className="cardHint">
-            命令任务只接受云端白名单内的命令（whoami / dir / tasklist 等只读命令，
-            以及需要设备声明 dangerous_command 能力才能下发的危险命令），命令行里的
-            管道、重定向、变量都无法提交；白名单内的只读命令同样需要你批准。
+          <p className="cardHint" data-testid="command-policy">
+            命令任务只接受云端白名单里的固定动作（{Object.keys(data?.command_policy?.catalog ?? {}).join(" / ") || "加载中"}）：
+            参数个数与格式逐项限制，powershell / cmd / wmic / python 这类通用解释器一律不在白名单，
+            管道、重定向、变量展开和路径穿越都会被拒；白名单内的命令同样需要你批准，
+            危险命令还要设备声明 dangerous_command 能力并在审批时二次确认。
           </p>
           {loading && tasks.length === 0 && <div className="loadingRow"><Loader2 size={14} className="spin" /> 正在读取…</div>}
           {!loading && activeDevices.length === 0 && (

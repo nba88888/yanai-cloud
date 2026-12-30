@@ -175,6 +175,30 @@ else
   ok "未批准的只读命令领不到（队列里其他任务照常）"
 fi
 
+# 17.1 通用解释器与严格参数：一律 422（不能借参数执行任意脚本）
+for BADC in 'powershell -c whoami' 'cmd /c whoami' 'wmic process list' 'python -c print(1)'; do
+  CCODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$C1" -X POST -H 'Content-Type: application/json' \
+    -H "X-CSRF-Token: $T1" -d "{\"kind\":\"command\",\"payload\":{\"command\":\"$BADC\"}}" "$BASE/api/v1/devices/$DEV/tasks")
+  check "解释器命令被拒：${BADC%% *}" "$CCODE" "422"
+done
+# 17.2 参数绕过 / 注入 / 穿越 / 危险参数
+declare -a BADCMDS=(
+  'tasklist /fo xml'
+  'ipconfig /release'
+  'shutdown /r'
+  'dir C:\tmp & whoami'
+  'dir C:\tmp\..\..\Windows'
+  'del C:\tmp\*.txt'
+  'del C:\Windows\System32\cmd.exe'
+  'type ..\..\etc\passwd'
+)
+for BADC in "${BADCMDS[@]}"; do
+  ESC=${BADC//\\/\\\\}
+  CCODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$C1" -X POST -H 'Content-Type: application/json' \
+    -H "X-CSRF-Token: $T1" -d "{\"kind\":\"command\",\"payload\":{\"command\":\"$ESC\"}}" "$BASE/api/v1/devices/$DEV/tasks")
+  check "危险命令被拒：$BADC" "$CCODE" "422"
+done
+
 # 18. 迟到回执必须被拒（deadline 已过的任务不能落库）
 LATE=$(curl -s -b "$C1" -X POST -H 'Content-Type: application/json' -H "X-CSRF-Token: $T1" \
   -d '{"kind":"env","payload":{"timeout_s":5}}' "$BASE/api/v1/devices/$DEV/tasks")

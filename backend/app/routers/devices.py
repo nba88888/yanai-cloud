@@ -77,6 +77,26 @@ def list_devices(db: DbSession, user: CurrentUser):
         "max_read_attempts": svc.MAX_READ_ATTEMPTS,
         "reaped": reaped,
         "pair_code_ttl_minutes": svc.PAIR_CODE_TTL_MINUTES,
+        # 执行器状态如实返回：云端协议只是"协议已完成"，真正的执行要靠设备端程序
+        "executor": {
+            "cloud_protocol": "ready",
+            "windows_bridge": "not_implemented",
+            "can_control_computer": False,
+            "explain": "云端只负责配对、排队、审批与回执；Windows Bridge 设备端程序尚未接入，"
+                       "因此现在还不能远程控制电脑。设备显示在线只代表它在按协议发心跳。",
+        },
+        "command_policy": {
+            "max_chars": svc.MAX_COMMAND_CHARS,
+            "dangerous_capability": svc.DANGEROUS_CAPABILITY,
+            "catalog": {
+                name: {"tier": spec["tier"], "max_args": spec.get("max_args", svc.MAX_COMMAND_ARGS),
+                       "desc": spec["desc"]}
+                for name, spec in svc.COMMAND_CATALOG.items()
+            },
+            "forbidden_chars": svc.COMMAND_FORBIDDEN_CHARS,
+            "note": "通用解释器（powershell/cmd/wmic/python 等）不在白名单，云端不接受任意脚本；"
+                    "白名单内的命令也必须用户批准，危险命令还要设备声明 dangerous_command 且审批 confirm=true",
+        },
         "note": "未配对任何设备时这里不会显示已连接状态，也不会出现假的任务记录",
     }
 
