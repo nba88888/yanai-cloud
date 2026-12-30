@@ -93,17 +93,6 @@ def stub(stub_server):
     return stub_server
 
 
-@pytest.fixture(autouse=True)
-def clean_storage():
-    storage.ensure_root()
-    before = {p.name for p in storage.ROOT.iterdir() if p.is_dir()}
-    yield
-    for d in [p for p in storage.ROOT.iterdir() if p.is_dir() and p.name not in before]:
-        for f in d.iterdir():
-            f.unlink(missing_ok=True)
-        d.rmdir()
-
-
 def upload(client, csrf, name: str, data: bytes, mime="application/octet-stream"):
     return client.post(
         "/api/v1/knowledge/files",

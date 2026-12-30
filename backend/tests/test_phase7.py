@@ -11,17 +11,6 @@ PNG_1PX = bytes.fromhex(
 )
 
 
-@pytest.fixture(autouse=True)
-def clean_wallpapers():
-    WALLPAPER_DIR.mkdir(parents=True, exist_ok=True)
-    before = {p.name for p in WALLPAPER_DIR.iterdir() if p.is_dir()}
-    yield
-    for d in [p for p in WALLPAPER_DIR.iterdir() if p.is_dir() and p.name not in before]:
-        for f in d.iterdir():
-            f.unlink(missing_ok=True)
-        d.rmdir()
-
-
 def test_default_preferences_created(user_factory, db_session):
     user = user_factory()
     out = user["client"].get("/api/v1/preferences").json()

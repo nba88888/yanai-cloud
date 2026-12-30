@@ -103,7 +103,7 @@ def test_message_write_and_read(db_session, user_factory):
     assert res.status_code == 201
     body = res.json()
     assert body["message"]["role"] == "user"
-    assert "未接入 AI 模型" in body["notice"]
+    assert "没有配置任何厂商 API Key" in body["notice"]
 
     detail = c.get(f"/api/v1/conversations/{cid}").json()
     assert [m["content"] for m in detail["messages"]] == ["把数据库接通"]

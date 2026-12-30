@@ -1,5 +1,6 @@
 import os
 import subprocess
+import tempfile
 from pathlib import Path
 from urllib.parse import quote
 
@@ -14,6 +15,9 @@ TEST_DATABASE_URL = os.environ.get(
 )
 os.environ["DATABASE_URL"] = TEST_DATABASE_URL
 os.environ.setdefault("SECRET_KEY", "test-secret-key-0123456789abcdef0123456789abcdef")
+# 上传类文件目录隔离到临时目录：用例之间不互相污染，也不会动到真实 storage/
+os.environ.setdefault("KNOWLEDGE_STORAGE_ROOT", tempfile.mkdtemp(prefix="yanai-kb-test-"))
+os.environ.setdefault("WALLPAPER_STORAGE_ROOT", tempfile.mkdtemp(prefix="yanai-wall-test-"))
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 
@@ -47,6 +51,23 @@ def engine(apply_migrations):
 def clean_tables(engine):
     with engine.begin() as conn:
         conn.execute(text(f"TRUNCATE {ALL_TABLES} RESTART IDENTITY CASCADE"))
+    yield
+
+
+@pytest.fixture(autouse=True)
+def clean_upload_dirs():
+    """上传目录（知识库文件、壁纸）每次用例前清空：目录已隔离到临时目录，避免上一次运行/上一个用例的残留干扰断言。"""
+    import shutil
+
+    from app.knowledge import storage
+    from app.routers.preferences import WALLPAPER_DIR
+
+    storage.ensure_root()
+    for d in [p for p in storage.ROOT.iterdir() if p.is_dir()]:
+        shutil.rmtree(d, ignore_errors=True)
+    WALLPAPER_DIR.mkdir(parents=True, exist_ok=True)
+    for d in [p for p in WALLPAPER_DIR.iterdir() if p.is_dir()]:
+        shutil.rmtree(d, ignore_errors=True)
     yield
 
 

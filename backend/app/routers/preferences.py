@@ -1,10 +1,12 @@
 """界面偏好：主题 / 壁纸 / 背景参数，按账号存在服务端，跨设备一致。"""
 
+import os
 import re
 from pathlib import Path
 
 from fastapi import APIRouter, File, HTTPException, UploadFile, status
 from fastapi.responses import FileResponse
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from starlette.concurrency import run_in_threadpool
 
 from app.deps import CurrentUser, DbSession
@@ -15,7 +17,11 @@ router = APIRouter(prefix="/api/v1/preferences", tags=["preferences"])
 
 THEMES = {"deep-space", "glass", "future-blue", "silver"}
 WALLPAPERS = {"nebula", "aurora", "grid", "none", "custom"}
-WALLPAPER_DIR = Path(__file__).resolve().parent.parent.parent / "storage" / "wallpapers"
+# 默认落在 backend/storage/wallpapers；测试用 WALLPAPER_STORAGE_ROOT 指到临时目录
+WALLPAPER_DIR = Path(
+    os.environ.get("WALLPAPER_STORAGE_ROOT")
+    or (Path(__file__).resolve().parent.parent.parent / "storage" / "wallpapers")
+)
 MAX_WALLPAPER_BYTES = 8 * 1024 * 1024
 ALLOWED_WALLPAPER_EXT = {".jpg", ".jpeg", ".png", ".webp"}
 
@@ -46,17 +52,28 @@ def _out(row: UserPreference) -> dict:
 
 
 def _row(db: DbSession, user_id: int) -> UserPreference:
+    """取（必要时创建）这个账号的偏好行。
+
+    并发首次访问（多标签页 / 多设备同时打开）会同时走创建分支，
+    这里用 INSERT ... ON CONFLICT DO NOTHING 保证只有一行、且不会抛主键冲突 500。
+    """
     row = db.get(UserPreference, user_id)
     if row is None:
-        row = UserPreference(user_id=user_id)
-        db.add(row)
+        db.execute(
+            pg_insert(UserPreference.__table__)
+            .values(user_id=user_id)
+            .on_conflict_do_nothing(index_elements=["user_id"])
+        )
         db.commit()
+        row = db.get(UserPreference, user_id)
+        if row is None:  # 理论上不会发生：冲突时说明别人已插入
+            raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, "界面偏好初始化失败，请重试")
         db.refresh(row)
     return row
 
 
 def _wallpaper_path(user_id: int, stored: str) -> Path:
-    if not re.fullmatch(r"[0-9a-f]{32}\.[a-z]{3,4}", stored or ""):
+    if not re.fullmatch(r"[0-9a-f]{32}\.(?:jpg|jpeg|png|webp)", stored or ""):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "壁纸不存在")
     base = (WALLPAPER_DIR / str(int(user_id))).resolve()
     path = (base / stored).resolve()
@@ -135,7 +152,8 @@ async def upload_wallpaper(db: DbSession, user: CurrentUser, file: UploadFile = 
     if old:
         try:
             _wallpaper_path(user.id, old).unlink(missing_ok=True)
-        except HTTPException:
+        except (HTTPException, OSError):
+            # 旧文件删不掉不影响新壁纸可用；数据库里已经指向新文件，不会串号
             pass
     return _out(row)
 

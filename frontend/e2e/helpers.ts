@@ -51,3 +51,15 @@ export async function registerDevice(page: Page, code: string, name = "E2E 机�
   expect(res.status()).toBe(201);
   return (await res.json()) as { device_id: number; device_token: string };
 }
+
+/** 第七阶段（专业工作台）用到的界面检查工具，与设备中心用例共用同一份 helpers。 */
+export function sidebarBackground(page: Page) {
+  return page.locator(".sidebar").evaluate((el) => getComputedStyle(el).backgroundColor);
+}
+
+export function noHorizontalOverflow(page: Page) {
+  return page.evaluate(() => {
+    const doc = document.scrollingElement || document.documentElement;
+    return { scrollWidth: doc.scrollWidth, innerWidth: window.innerWidth };
+  });
+}

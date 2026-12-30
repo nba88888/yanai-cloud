@@ -1,6 +1,7 @@
 """知识库文件落盘：随机文件名 + 用户目录隔离 + 路径穿越防护。"""
 
 import hashlib
+import os
 import re
 import shutil
 import uuid
@@ -8,7 +9,11 @@ from pathlib import Path
 
 from app.knowledge.extract import MAX_FILE_BYTES
 
-ROOT = Path(__file__).resolve().parent.parent.parent / "storage" / "knowledge"
+# 默认落在 backend/storage/knowledge；测试用 KNOWLEDGE_STORAGE_ROOT 指到临时目录，避免污染真实目录
+ROOT = Path(
+    os.environ.get("KNOWLEDGE_STORAGE_ROOT")
+    or (Path(__file__).resolve().parent.parent.parent / "storage" / "knowledge")
+)
 
 _BAD_CHARS = re.compile(r'[\x00-\x1f<>:"/\\|?*]')
 
