@@ -1,0 +1,89 @@
+name: phase3 auth-sessions backend tests
+
+# 只服务 phase3/auth-sessions 这一个分支：手动触发或推送到该分支才跑。
+# 不合并、不部署、不配置任何厂商 API Key（本工作流只跑后端测试，无付费模型调用）。
+on:
+  push:
+    branches: [phase3/auth-sessions]
+  workflow_dispatch:
+
+jobs:
+  backend-pytest:
+    name: 后端 pytest（真实 PostgreSQL 14）
+    runs-on: ubuntu-22.04
+    services:
+      postgres:
+        image: postgres:14
+        env:
+          POSTGRES_USER: yanai
+          POSTGRES_PASSWORD: change_this_local_password
+          POSTGRES_DB: yanai_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U yanai"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgresql+psycopg://yanai:change_this_local_password@127.0.0.1:5432/yanai_test
+      DATABASE_URL: postgresql+psycopg://yanai:change_this_local_password@127.0.0.1:5432/yanai_test
+      ENVIRONMENT: development
+      SECRET_KEY: ci-only-secret-key-0123456789abcdef0123456789
+    steps:
+      - name: 校验只在 phase3/auth-sessions 运行
+        run: |
+          echo "ref=${GITHUB_REF}"
+          case "${GITHUB_REF}" in
+            refs/heads/phase3/auth-sessions) echo "分支校验通过" ;;
+            *) echo "本工作流只允许在 phase3/auth-sessions 上运行"; exit 1 ;;
+          esac
+
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 安装后端依赖
+        working-directory: backend
+        run: |
+          python -m pip install -q --upgrade pip
+          pip install -q -r requirements.txt -r requirements-dev.txt
+
+      - name: 记录被测代码信息
+        run: |
+          {
+            echo "commit=$(git rev-parse HEAD)"
+            echo "branch=$(git rev-parse --abbrev-ref HEAD)"
+            echo "python=$(python -V 2>&1)"
+            echo "date=$(date -u +%FT%TZ)"
+          } | tee pytest-env.txt
+
+      - name: 确认数据库可连接
+        working-directory: backend
+        run: |
+          python - <<'PY'
+          import os
+          from sqlalchemy import create_engine, text
+          eng = create_engine(os.environ["TEST_DATABASE_URL"])
+          with eng.connect() as conn:
+              print("select 1 ->", conn.execute(text("SELECT 1")).scalar_one())
+              print("server_version ->", conn.execute(text("SHOW server_version")).scalar_one())
+          PY
+
+      - name: 全部后端 pytest（完整日志写入 pytest-full.log）
+        working-directory: backend
+        run: |
+          set -o pipefail
+          python -m pytest tests -vv 2>&1 | tee ../pytest-full.log
+          test ${PIPESTATUS[0]} -eq 0
+
+      - name: 上传完整 pytest 日志
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: phase3-auth-sessions-pytest-logs
+          path: |
+            pytest-full.log
+            pytest-env.txt
+          if-no-files-found: warn
