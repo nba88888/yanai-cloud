@@ -131,6 +131,13 @@ async def upload_file(db: DbSession, user: CurrentUser, file: UploadFile = File(
         raise HTTPException(status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
                             "文件内容与扩展名不符（已按文件头校验），拒绝上传")
 
+    # 免费额度闸门：文件数/存储超限时友好拒绝，不动已存在的数据
+    from app.quota import upload_budget_problem
+
+    budget_issue = upload_budget_problem(db, user.id, len(data))
+    if budget_issue:
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, budget_issue)
+
     stored, digest = await run_in_threadpool(storage.save, user.id, filename, data)
 
     # 同一账号重复上传同一份文件：直接返回已有记录，不重复占空间

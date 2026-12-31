@@ -24,10 +24,13 @@ class User(Base):
     __tablename__ = "users"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    email: Mapped[str] = mapped_column(String(255), unique=True, nullable=False, index=True)
-    # 只存 bcrypt 哈希，任何情况下都不落明文
-    password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    # 访客没有邮箱；正式账号才有。唯一约束保留（PostgreSQL 多 NULL 不冲突）
+    email: Mapped[str | None] = mapped_column(String(255), unique=True, nullable=True, index=True)
+    # 只存 bcrypt 哈希，任何情况下都不落明文；邮箱验证码登录的账号可以为空（无密码）
+    password_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
     display_name: Mapped[str] = mapped_column(String(64), nullable=False, default="盐AI用户")
+    # 访客标记：升级正式账号时同一行原地更新，聊天/记忆/文件外键不变，因此天然不丢数据
+    is_guest: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=sa_text("false"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
     conversations: Mapped[list["Conversation"]] = relationship(
@@ -500,3 +503,41 @@ class AnswerClaim(Base):
     verifier_status: Mapped[str] = mapped_column(String(16), nullable=False, default="ok")
     verifier_note: Mapped[str | None] = mapped_column(String(255), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class EmailLoginCode(Base):
+    """邮箱验证码：只存 HMAC 哈希，明文只发给用户本人。"""
+
+    __tablename__ = "email_login_codes"
+    __table_args__ = (
+        Index("ix_email_login_codes_email_created", "email", "created_at"),
+        Index("ix_email_login_codes_expires", "expires_at"),
+        CheckConstraint("purpose IN ('login', 'upgrade')", name="ck_email_login_codes_purpose"),
+        CheckConstraint("attempts >= 0", name="ck_email_login_codes_attempts"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    email: Mapped[str] = mapped_column(String(255), nullable=False)
+    code_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    purpose: Mapped[str] = mapped_column(String(16), nullable=False, server_default="login")
+    attempts: Mapped[int] = mapped_column(SmallInteger, nullable=False, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class EmailMagicLink(Base):
+    """邮箱登录链接令牌：链接里放随机串，库里只存哈希。"""
+
+    __tablename__ = "email_magic_links"
+    __table_args__ = (
+        Index("ux_email_magic_links_token_hash", "token_hash", unique=True),
+        Index("ix_email_magic_links_email_created", "email", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    email: Mapped[str] = mapped_column(String(255), nullable=False)
+    token_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

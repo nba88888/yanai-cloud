@@ -23,8 +23,9 @@ class UserOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
-    email: str
+    email: str | None = None
     display_name: str | None = None
+    is_guest: bool = False
     created_at: datetime
 
 
@@ -35,6 +36,43 @@ class AuthResult(BaseModel):
     session_id: int
     # 原生客户端（iOS/Android/桌面）保存到安全存储后走 Authorization: Bearer；Web 仍用 HttpOnly Cookie
     access_token: str
+    # 原生客户端无法读 HttpOnly Cookie，刷新令牌随响应体返回；Web 侧该字段为空
+    refresh_token: str | None = None
+
+
+class RefreshIn(BaseModel):
+    refresh_token: str | None = Field(default=None, max_length=256)
+
+
+class EmailCodeIn(BaseModel):
+    email: EmailStr
+    purpose: str = Field(default="login", pattern="^(login|upgrade)$")
+
+
+class EmailCodeOut(BaseModel):
+    ok: bool = True
+    message: str
+    dev_code: str | None = None  # 仅开发环境回传，生产环境永远为空
+
+
+class EmailVerifyIn(BaseModel):
+    email: EmailStr
+    code: str = Field(min_length=4, max_length=10)
+    upgrade: bool = False
+
+
+class MagicLinkIn(BaseModel):
+    email: EmailStr
+
+
+class MagicLinkOut(BaseModel):
+    ok: bool = True
+    message: str
+    dev_url: str | None = None
+
+
+class MagicLinkVerifyIn(BaseModel):
+    token: str = Field(min_length=8, max_length=128)
 
 
 class SessionOut(BaseModel):

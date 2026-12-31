@@ -20,6 +20,21 @@ class Settings(BaseSettings):
     refresh_token_expire_days: int = 30
     max_active_sessions: int = 5
     password_min_length: int = 8
+
+    # 邮箱验证码 / 登录链接
+    email_code_ttl_seconds: int = 600
+    email_link_ttl_seconds: int = 900
+    email_code_max_attempts: int = 5
+    email_send_window_minutes: int = 15
+    email_send_max_per_window: int = 5
+    # 邮件通道：留空则生产环境拒绝发信（不伪造成功），开发环境走控制台
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_username: str = ""
+    smtp_password: str = ""
+    smtp_from: str = ""
+    smtp_starttls: bool = True
+    magic_link_base_url: str = "https://app.yanai.local/auth/link"
     login_max_failures: int = 5
     login_lock_minutes: int = 5
     cookie_secure: bool | None = None  # 默认按 environment 自动判断

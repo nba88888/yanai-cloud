@@ -53,5 +53,18 @@ def require_current_session(pair: Annotated[tuple[User, UserSession], Depends(ge
     return pair[1]
 
 
+def get_optional_user(db: DbSession, request: Request) -> User | None:
+    """可选身份：没登录返回 None，令牌无效也不报错。
+
+    用于"访客升级正式账号"这类既能匿名发起、也能带身份发起的接口。
+    """
+    try:
+        user, _session = get_current_session(db, request)
+    except HTTPException:
+        return None
+    return user
+
+
 CurrentUser = Annotated[User, Depends(get_current_user)]
+OptionalUser = Annotated[User | None, Depends(get_optional_user)]
 CurrentSession = Annotated[UserSession, Depends(require_current_session)]

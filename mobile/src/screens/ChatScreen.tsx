@@ -22,10 +22,17 @@ import type {
   TruthEvent,
 } from "../api/types";
 import { theme, verdictColor } from "../theme";
+import { accountTitle, guestHint } from "../auth/policy";
+import type { User } from "../api/types";
 
-type Props = { onLogout: () => void };
+type Props = {
+  onLogout: () => void;
+  user?: User | null;
+  /** 访客点"绑定邮箱"时切到绑定流程 */
+  onBindAccount?: () => void;
+};
 
-export function ChatScreen({ onLogout }: Props) {
+export function ChatScreen({ onLogout, user, onBindAccount }: Props) {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [currentId, setCurrentId] = useState<number | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
@@ -250,6 +257,14 @@ export function ChatScreen({ onLogout }: Props) {
             <Text style={styles.link}>退出</Text>
           </Pressable>
         </View>
+        <View style={styles.accountBar}>
+          <Text style={styles.accountLabel}>{accountTitle(user ?? null)}</Text>
+          {guestHint(user ?? null) && onBindAccount && (
+            <Pressable onPress={onBindAccount}>
+              <Text style={styles.link}>绑定邮箱同步</Text>
+            </Pressable>
+          )}
+        </View>
         {error && <Text style={styles.error}>{error}</Text>}
         <FlatList
           data={conversations}
@@ -363,6 +378,14 @@ export function ChatScreen({ onLogout }: Props) {
 }
 
 const styles = StyleSheet.create({
+  accountBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 16,
+    paddingBottom: 10,
+  },
+  accountLabel: { color: theme.textDim, fontSize: 12 },
   root: { flex: 1, backgroundColor: theme.bg },
   header: {
     flexDirection: "row",

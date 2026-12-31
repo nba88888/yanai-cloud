@@ -12,7 +12,16 @@ REFRESH_COOKIE = "yanai_refresh"
 CSRF_COOKIE = "yanai_csrf"
 CSRF_HEADER = "x-csrf-token"
 
-_CSRF_EXEMPT = {"/api/v1/auth/login", "/api/v1/auth/register"}
+# 这些接口本身就是"还没有身份"时调用的，没有 Cookie 会话可保护；它们各自有频率限制与单次使用约束
+_CSRF_EXEMPT = {
+    "/api/v1/auth/login",
+    "/api/v1/auth/register",
+    "/api/v1/auth/guest",
+    "/api/v1/auth/email/code",
+    "/api/v1/auth/email/verify",
+    "/api/v1/auth/email/link",
+    "/api/v1/auth/email/link/verify",
+}
 _UNSAFE = {"POST", "PUT", "PATCH", "DELETE"}
 
 
@@ -49,7 +58,17 @@ class CSRFMiddleware(BaseHTTPMiddleware):
             is_agent_api = request.url.path.startswith("/api/v1/agent/")
             # 原生客户端用 Bearer 令牌认证（不靠 Cookie 自动携带），双提交对它没有防护意义
             is_bearer = bool((request.headers.get("authorization") or "").lower().startswith("bearer "))
-            if request.url.path not in _CSRF_EXEMPT and not is_agent_api and not is_bearer:
+            # 原生客户端刷新凭证时不带 Authorization，用 X-Refresh-Token 证明自己持有令牌，
+            # 这种情况同样没有"浏览器自动带 Cookie"的风险，可以跳过双提交
+            is_native_refresh = bool(request.headers.get("x-refresh-token"))
+            is_reserved_oauth = request.url.path.startswith("/api/v1/auth/oauth/")
+            if (
+                request.url.path not in _CSRF_EXEMPT
+                and not is_reserved_oauth
+                and not is_agent_api
+                and not is_bearer
+                and not is_native_refresh
+            ):
                 cookie = request.cookies.get(CSRF_COOKIE)
                 header = request.headers.get(CSRF_HEADER)
                 if not cookie or not header or not secrets.compare_digest(cookie, header):

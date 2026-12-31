@@ -1,5 +1,13 @@
 // 与后端 /api/v1 对齐的类型（只声明客户端实际用到的字段）
-export type User = { id: number; email: string; display_name: string | null; created_at: string };
+export type User = {
+  id: number;
+  /** 访客没有邮箱，正式账号才有 */
+  email: string | null;
+  display_name: string | null;
+  /** true 表示当前是免注册访客身份 */
+  is_guest?: boolean;
+  created_at: string;
+};
 
 export type AuthResult = {
   user: User;
@@ -7,6 +15,8 @@ export type AuthResult = {
   expires_in: number;
   session_id: number;
   access_token: string;
+  /** 原生客户端用于保持登录；Web 端为空（走 HttpOnly Cookie） */
+  refresh_token?: string | null;
 };
 
 export type Conversation = { id: number; title: string; created_at: string; updated_at: string };

@@ -5,6 +5,7 @@
  * 这样手机上不依赖 Cookie 罐，也不受 Web 的 CSRF 双提交约束（后端对 Bearer 请求豁免）。
  */
 import { fetch as expoFetch } from "expo/fetch";
+import { Platform } from "react-native";
 import * as SecureStore from "expo-secure-store";
 import {
   ApiBaseConfigError as ConfigError,
@@ -33,6 +34,7 @@ import type {
 import { SseDecoder, type ChatEvent } from "./sse";
 
 const TOKEN_KEY = "yanai.access_token";
+const REFRESH_KEY = "yanai.refresh_token";
 const SERVER_KEY = "yanai.api_base";
 
 const BUILD_BASE = normalizeBase(process.env.EXPO_PUBLIC_API_BASE ?? "");
@@ -153,9 +155,32 @@ export async function saveToken(token: string): Promise<void> {
   await SecureStore.setItemAsync(TOKEN_KEY, token);
 }
 
+let memoryRefresh: string | null = null;
+
+/** 刷新令牌：用来保持登录，App 重启后不用重新走登录流程。 */
+export async function loadRefreshToken(): Promise<string | null> {
+  if (memoryRefresh) return memoryRefresh;
+  memoryRefresh = (await SecureStore.getItemAsync(REFRESH_KEY)) ?? null;
+  return memoryRefresh;
+}
+
+export async function saveRefreshToken(token: string | null | undefined): Promise<void> {
+  if (!token) return;
+  memoryRefresh = token;
+  await SecureStore.setItemAsync(REFRESH_KEY, token);
+}
+
 export async function clearToken(): Promise<void> {
   memoryToken = null;
+  memoryRefresh = null;
   await SecureStore.deleteItemAsync(TOKEN_KEY);
+  await SecureStore.deleteItemAsync(REFRESH_KEY);
+}
+
+/** 登录/注册/访客/升级成功后统一落盘：访问令牌 + 刷新令牌。 */
+export async function saveAuth(result: AuthResult): Promise<void> {
+  await saveToken(result.access_token);
+  if (result.refresh_token) await saveRefreshToken(result.refresh_token);
 }
 
 async function authHeaders(extra: Record<string, string> = {}): Promise<Record<string, string>> {
@@ -183,7 +208,11 @@ async function request<T>(
   path: string,
   init: { method?: string; body?: string; headers?: Record<string, string> } = {},
 ): Promise<T> {
-  const headers = await authHeaders({ "Content-Type": "application/json", ...(init.headers ?? {}) });
+  const headers = await authHeaders({
+    "Content-Type": "application/json",
+    "X-Device-Platform": Platform.OS,
+    ...(init.headers ?? {}),
+  });
   const res = await expoFetch(`${apiBase()}${path}`, { method: init.method, body: init.body, headers });
   if (!res.ok) throw await parseError(res);
   if (res.status === 204) return undefined as T;
@@ -196,7 +225,7 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ email, password }),
     });
-    await saveToken(body.access_token);
+    await saveAuth(body);
     return body;
   },
   register: async (email: string, password: string, displayName?: string): Promise<AuthResult> => {
@@ -204,10 +233,79 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ email, password, display_name: displayName || null }),
     });
-    await saveToken(body.access_token);
+    await saveAuth(body);
     return body;
   },
   me: () => request<User>("/api/v1/auth/me"),
+
+  /** 首次打开即可体验：不填邮箱不设密码，直接拿到访客身份。 */
+  guest: async (): Promise<AuthResult> => {
+    const body = await request<AuthResult>("/api/v1/auth/guest", { method: "POST" });
+    await saveAuth(body);
+    return body;
+  },
+
+  /** 用刷新令牌续期；失败说明会话真的过期了，调用方应回到访客/登录入口。 */
+  refresh: async (): Promise<AuthResult | null> => {
+    const token = await loadRefreshToken();
+    if (!token) return null;
+    try {
+      const res = await expoFetch(`${apiBase()}/api/v1/auth/refresh`, {
+        method: "POST",
+        headers: { "X-Refresh-Token": token, "X-Device-Platform": Platform.OS },
+      });
+      if (!res.ok) {
+        await clearToken();
+        return null;
+      }
+      const body = (await res.json()) as AuthResult;
+      await saveAuth(body);
+      return body;
+    } catch {
+      return null;
+    }
+  },
+
+  /** 发送邮箱验证码（主登录方式）。 */
+  requestEmailCode: (email: string, purpose: "login" | "upgrade" = "login") =>
+    request<{ ok: boolean; message: string; dev_code?: string | null }>("/api/v1/auth/email/code", {
+      method: "POST",
+      body: JSON.stringify({ email, purpose }),
+    }),
+
+  /** 校验验证码：登录（自动注册免密账号）或把当前访客升级为正式账号。 */
+  verifyEmailCode: async (email: string, code: string, upgrade = false): Promise<AuthResult> => {
+    const body = await request<AuthResult>("/api/v1/auth/email/verify", {
+      method: "POST",
+      body: JSON.stringify({ email, code, upgrade }),
+    });
+    await saveAuth(body);
+    return body;
+  },
+
+  /** 发送一次性登录链接（邮件里点开即登录）。 */
+  requestMagicLink: (email: string) =>
+    request<{ ok: boolean; message: string; dev_url?: string | null }>("/api/v1/auth/email/link", {
+      method: "POST",
+      body: JSON.stringify({ email }),
+    }),
+
+  verifyMagicLink: async (token: string): Promise<AuthResult> => {
+    const body = await request<AuthResult>("/api/v1/auth/email/link/verify", {
+      method: "POST",
+      body: JSON.stringify({ token }),
+    });
+    await saveAuth(body);
+    return body;
+  },
+
+  usageLimits: () =>
+    request<{
+      tier: string;
+      billing_enabled: boolean;
+      daily: { tokens: number; calls: number; limit_tokens: number; limit_calls: number; remaining_tokens: number };
+      storage: { files: number; bytes: number; limit_bytes: number; limit_files: number; limit_memories: number };
+    }>("/api/v1/usage/limits"),
   logout: async (): Promise<void> => {
     try {
       await request("/api/v1/auth/logout", { method: "POST" });

@@ -26,6 +26,14 @@ def list_models(user: CurrentUser):
     }
 
 
+@router.get("/usage/limits")
+def usage_limits(db: DbSession, user: CurrentUser):
+    """免费额度与当前用量（只读计量，不涉及计费）。"""
+    from app.quota import usage_snapshot
+
+    return usage_snapshot(db, user.id)
+
+
 @router.get("/usage/summary")
 def usage_summary(db: DbSession, user: CurrentUser):
     rows = db.execute(

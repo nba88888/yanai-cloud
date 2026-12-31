@@ -41,6 +41,13 @@ def _sse(payload: dict) -> str:
 
 @router.post("/stream")
 async def chat_stream(payload: ChatStreamIn, request: Request, db: DbSession, user: CurrentUser):
+    # 免费额度闸门：超限直接友好拒绝，绝不自动转付费模型或产生费用
+    from app.quota import chat_budget_problem
+
+    budget_issue = chat_budget_problem(db, user.id)
+    if budget_issue:
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, budget_issue)
+
     conv = db.execute(
         select(Conversation)
         .where(Conversation.id == payload.conversation_id, Conversation.user_id == user.id)

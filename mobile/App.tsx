@@ -1,10 +1,21 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { apiBaseInfo, connectWithRetry, hasServerBase, loadServerBase } from "./src/api/client";
-import { ActivityIndicator, StatusBar, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, StatusBar, StyleSheet, Text, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 
-import { api, loadToken, setUnauthorizedHandler } from "./src/api/client";
+import {
+  api,
+  apiBaseInfo,
+  connectWithRetry,
+  hasServerBase,
+  loadRefreshToken,
+  loadServerBase,
+  loadToken,
+  setUnauthorizedHandler,
+} from "./src/api/client";
 import type { User } from "./src/api/types";
+import * as Linking from "expo-linking";
+import { isBiometricEnabled, unlockWithBiometrics } from "./src/auth/biometric";
+import { parseMagicToken, shouldPromptBiometric as needUnlock } from "./src/auth/policy";
 import { ChatScreen } from "./src/screens/ChatScreen";
 import { ConnectingScreen } from "./src/screens/ConnectingScreen";
 import { ServerSetupScreen } from "./src/screens/ServerSetupScreen";
@@ -12,18 +23,29 @@ import { LoginScreen } from "./src/screens/LoginScreen";
 import { theme } from "./src/theme";
 
 /**
- * loading      恢复本地状态
+ * loading      恢复本地状态（是否已有会话、是否开启生物识别）
  * connecting   启动即连正式服务器（失败自动重试）
  * offline      连不上，显示中文原因 + 重试按钮
  * misconfigured 正式版安装包未内置服务器地址（构建配置缺失，不应出现在正式包）
  * needsSetup   仅开发环境：本地调试时允许手动填写地址
- * loggedOut / loggedIn
+ * locked       已开启 Face ID/指纹，等本机确认
+ * login        访客入口 / 绑定邮箱
+ * loggedIn
  */
-type Boot = "loading" | "connecting" | "offline" | "misconfigured" | "needsSetup" | "loggedOut" | "loggedIn";
+type Boot =
+  | "loading"
+  | "connecting"
+  | "offline"
+  | "misconfigured"
+  | "needsSetup"
+  | "locked"
+  | "login"
+  | "loggedIn";
 
 export default function App() {
   const [boot, setBoot] = useState<Boot>("loading");
   const [user, setUser] = useState<User | null>(null);
+  const [binding, setBinding] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [attemptTotal, setAttemptTotal] = useState(3);
   const [connectError, setConnectError] = useState<string | null>(null);
@@ -31,9 +53,55 @@ export default function App() {
 
   const logout = useCallback(async () => {
     setUser(null);
-    setBoot("loggedOut");
+    setBinding(false);
+    setBoot("login");
     await api.logout().catch(() => undefined);
   }, []);
+
+  /**
+   * 有本地令牌就先验一次；令牌过期用刷新令牌续期（保持登录）；
+   * 都没有就自动开一个访客身份，让用户马上能用，不先逼他登录。
+   */
+  const ensureSession = useCallback(async (): Promise<User | null> => {
+    const token = await loadToken();
+    if (token) {
+      try {
+        return await api.me();
+      } catch {
+        // 继续尝试刷新
+      }
+    }
+    const refresh = await loadRefreshToken();
+    if (refresh) {
+      const renewed = await api.refresh();
+      if (renewed) return renewed.user;
+    }
+    try {
+      const guest = await api.guest();
+      return guest.user;
+    } catch {
+      return null;
+    }
+  }, []);
+
+  const enterApp = useCallback(async () => {
+    const me = await ensureSession();
+    if (!alive.current) return;
+    if (!me) {
+      setBoot("login");
+      return;
+    }
+    setUser(me);
+    const enabled = await isBiometricEnabled();
+    if (needUnlock(enabled, true)) {
+      setBoot("locked");
+      const ok = await unlockWithBiometrics();
+      if (!alive.current) return;
+      setBoot(ok ? "loggedIn" : "locked");
+      return;
+    }
+    setBoot("loggedIn");
+  }, [ensureSession]);
 
   const connect = useCallback(async () => {
     setConnectError(null);
@@ -51,26 +119,26 @@ export default function App() {
       setBoot("offline");
       return;
     }
-    const token = await loadToken();
-    if (!token) {
-      setBoot("loggedOut");
-      return;
+    // 邮件里的登录链接：应用被链接唤起时直接换登录态
+    const url = await Linking.getInitialURL().catch(() => null);
+    const token = parseMagicToken(url);
+    if (token) {
+      const linked = await api.verifyMagicLink(token).catch(() => null);
+      if (linked) {
+        setUser(linked.user);
+        setBoot("loggedIn");
+        return;
+      }
     }
-    try {
-      const me = await api.me();
-      setUser(me);
-      setBoot("loggedIn");
-    } catch {
-      // 令牌过期/被撤销：回到登录页，不假装已登录
-      setBoot("loggedOut");
-    }
-  }, []);
+    await enterApp();
+  }, [enterApp]);
 
   useEffect(() => {
     alive.current = true;
     setUnauthorizedHandler(() => {
       setUser(null);
-      setBoot("loggedOut");
+      setBinding(false);
+      setBoot("login");
     });
     (async () => {
       await loadServerBase();
@@ -83,72 +151,149 @@ export default function App() {
     })();
     return () => {
       alive.current = false;
-      setUnauthorizedHandler(null);
     };
-  }, [connect]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  if (boot === "loading") {
+    return (
+      <SafeAreaProvider>
+        <StatusBar barStyle="light-content" />
+        <View style={styles.center}>
+          <ActivityIndicator color={theme.accent} />
+        </View>
+      </SafeAreaProvider>
+    );
+  }
+
+  if (boot === "connecting") {
+    return (
+      <SafeAreaProvider>
+        <StatusBar barStyle="light-content" />
+        <ConnectingScreen
+          attempt={attempt}
+          total={attemptTotal}
+          error={connectError}
+          retrying={false}
+          onRetry={() => void connect()}
+        />
+      </SafeAreaProvider>
+    );
+  }
+
+  if (boot === "offline") {
+    return (
+      <SafeAreaProvider>
+        <StatusBar barStyle="light-content" />
+        <View style={styles.center}>
+          <Text style={styles.title}>暂时连不上服务器</Text>
+          <Text style={styles.body}>{connectError ?? "网络异常"}</Text>
+          <Text style={styles.dim}>{apiBaseInfo().baseUrl}</Text>
+          <Pressable style={styles.button} onPress={() => void connect()}>
+            <Text style={styles.buttonText}>重新连接</Text>
+          </Pressable>
+        </View>
+      </SafeAreaProvider>
+    );
+  }
+
+  if (boot === "misconfigured") {
+    return (
+      <SafeAreaProvider>
+        <StatusBar barStyle="light-content" />
+        <View style={styles.center}>
+          <Text style={styles.title}>安装包缺少服务器地址</Text>
+          <Text style={styles.body}>这是打包配置问题，需要重新出正式包，不需要你手动填写。</Text>
+        </View>
+      </SafeAreaProvider>
+    );
+  }
+
+  if (boot === "needsSetup") {
+    return (
+      <SafeAreaProvider>
+        <StatusBar barStyle="light-content" />
+        <SafeAreaView style={styles.flex}>
+          <ServerSetupScreen onConfigured={() => void connect()} />
+        </SafeAreaView>
+      </SafeAreaProvider>
+    );
+  }
+
+  if (boot === "locked") {
+    return (
+      <SafeAreaProvider>
+        <StatusBar barStyle="light-content" />
+        <View style={styles.center}>
+          <Text style={styles.title}>已锁定</Text>
+          <Text style={styles.body}>需要面容 ID 或指纹确认后才能继续使用。</Text>
+          <Pressable
+            style={styles.button}
+            onPress={async () => {
+              const ok = await unlockWithBiometrics();
+              setBoot(ok ? "loggedIn" : "locked");
+            }}
+          >
+            <Text style={styles.buttonText}>再试一次</Text>
+          </Pressable>
+          <Pressable onPress={() => void logout()}>
+            <Text style={styles.dimLink}>退出登录</Text>
+          </Pressable>
+        </View>
+      </SafeAreaProvider>
+    );
+  }
+
+  if (boot === "login") {
+    return (
+      <SafeAreaProvider>
+        <StatusBar barStyle="light-content" />
+        <SafeAreaView style={styles.flex}>
+          <LoginScreen
+            currentUser={binding ? user : null}
+            bindMode={binding}
+            onLoggedIn={(next) => {
+              setUser(next);
+              setBinding(false);
+              setBoot("loggedIn");
+            }}
+            onSkipGuest={() => void enterApp()}
+          />
+        </SafeAreaView>
+      </SafeAreaProvider>
+    );
+  }
 
   return (
     <SafeAreaProvider>
-      <StatusBar barStyle="light-content" backgroundColor={theme.bg} />
-      <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
-        {boot === "loading" && (
-          <View style={styles.center}>
-            <ActivityIndicator color={theme.accent} />
-            <Text style={styles.hint}>正在启动…</Text>
-          </View>
-        )}
-
-        {boot === "connecting" && (
-          <ConnectingScreen attempt={attempt} total={attemptTotal} error={null} onRetry={connect} retrying={false} />
-        )}
-
-        {boot === "offline" && (
-          <ConnectingScreen
-            attempt={attempt}
-            total={attemptTotal}
-            error={connectError}
-            onRetry={connect}
-            retrying={false}
-          />
-        )}
-
-        {boot === "misconfigured" && (
-          <View style={styles.center}>
-            <Text style={styles.title}>安装包缺少服务器地址</Text>
-            <Text style={styles.hint}>
-              这是构建配置缺失，不是你的操作问题。请联系维护者用正式地址重新打包。
-            </Text>
-          </View>
-        )}
-
-        {boot === "needsSetup" && (
-          <ServerSetupScreen
-            onConfigured={() => {
-              setBoot("loggedOut");
-            }}
-          />
-        )}
-
-        {boot === "loggedOut" && (
-          <LoginScreen
-            onLoggedIn={(u) => {
-              setUser(u);
-              setBoot("loggedIn");
-            }}
-          />
-        )}
-        {boot === "loggedIn" && <ChatScreen onLogout={logout} />}
+      <StatusBar barStyle="light-content" />
+      <SafeAreaView style={styles.flex}>
+        <ChatScreen
+          user={user}
+          onLogout={() => void logout()}
+          onBindAccount={() => {
+            setBinding(true);
+            setBoot("login");
+          }}
+        />
       </SafeAreaView>
     </SafeAreaProvider>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: theme.bg },
-  center: { flex: 1, alignItems: "center", justifyContent: "center", gap: 10, padding: 24 },
-  title: { color: theme.text, fontSize: 16, fontWeight: "600" },
-  hint: { color: theme.textDim, fontSize: 12, textAlign: "center", lineHeight: 18 },
+  flex: { flex: 1, backgroundColor: theme.bg },
+  center: { flex: 1, backgroundColor: theme.bg, alignItems: "center", justifyContent: "center", padding: 28 },
+  title: { color: theme.text, fontSize: 20, fontWeight: "600", marginBottom: 12, textAlign: "center" },
+  body: { color: theme.textDim, fontSize: 14, lineHeight: 22, textAlign: "center", marginBottom: 10 },
+  dim: { color: theme.textDim, fontSize: 12, marginBottom: 22 },
+  button: {
+    marginTop: 12,
+    backgroundColor: theme.accent,
+    borderRadius: 12,
+    paddingHorizontal: 28,
+    paddingVertical: 13,
+  },
+  buttonText: { color: "#fff", fontSize: 15, fontWeight: "600" },
+  dimLink: { color: theme.textDim, fontSize: 13, marginTop: 18 },
 });
-
-// 保持 apiBaseInfo 被引用，避免未使用告警；调试时可在日志里看到当前地址来源。
-void apiBaseInfo;
