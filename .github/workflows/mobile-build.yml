@@ -125,7 +125,7 @@ jobs:
           src = open(path).read()
           inject = """
             installer.pods_project.targets.each do |target|
-              if target.name == 'fmt'
+              if true
                 target.build_configurations.each do |config|
                   defs = config.build_settings['GCC_PREPROCESSOR_DEFINITIONS'] || ['$(inherited)']
                   defs = [defs] if defs.is_a?(String)
