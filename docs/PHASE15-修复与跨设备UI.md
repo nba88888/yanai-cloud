@@ -65,3 +65,40 @@ build-check 模式           → 仅警告，标注不得安装
 - 真机：新设备扫码→旧设备批准→认领 这条链路只在真实后端 HTTP 上验证过，iPhone 上的相机扫码与二维码显示尚未真机验证。
 - 正式包：仍缺正式 HTTPS 域名，只能出"构建验证"产物（已标注不得安装）。
 - SMTP 真发信、旧设备丢失的邮箱找回、创始人后台页面仍未做。
+
+## 四、CI 真实执行结果（提交 79b7ef7）
+
+```
+workflow mobile-build（workflow_dispatch，构建验证模式）
+run 52964768240
+android-release-apk   success（闸门 → 依赖 → 类型检查 → 单测 → prebuild → gradle → 域名校验 → 校验和 → 上传）
+ios-unsigned-ipa      success（闸门 → prebuild → Pods → fmt 补丁 → xcodebuild → 域名校验 → 打包上传）
+产物均为 BUILD-CHECK-not-for-install-*，明确标注不得安装
+```
+
+注：push 触发的 mobile-build 运行是 `skipped`（仓库变量 `YANAI_API_BASE` 未配置 → 按设计不出包），
+这是有意行为，不是构建失败；真实执行证据来自上面这次 workflow_dispatch。
+
+后一轮 push 触发的 `phase10 refresh-restore`：
+```
+前端单测 + 生产构建        success
+后端 pytest（真实 PostgreSQL） success   ← 3bf9ef1 修复了用户指出的写死版本号问题
+第十阶段 E2E              skipped（本轮未触发条件）
+```
+上一提交 87bd684 的同一条后端 CI 曾失败：`FAILED tests/test_phase9_truthfulness_migration.py::test_mig_02 ... assert 'd5e1b7c94a27' == 'a1c9e7f20b31'` —— 与用户指出的问题完全一致，现已修复并由 CI 复跑通过。
+
+## 五、构建产物（构建验证模式，不得安装）
+
+```
+iOS　/home/user/logs/b16/ios/yanai-unsigned.ipa
+　　 7,544,377 字节　sha256 050925ec80baa1855060b8e1b2a7693ec6584543c884805ede7d59f1239030ac
+　　 Info.plist：com.yanai.mobile / 盐AI / 0.1.0(1) / minOS 15.1
+　　 权限：NSFaceIDUsageDescription、NSCameraUsageDescription 均在
+　　 包内 main.jsbundle 2,689,213 字节，含 device-transfer / claim_token / transferClaim
+　　 与中文文案“授权新设备”“确认批准这台设备”“重新生成二维码”（UTF-16LE 存储）
+　　 注入地址：api.yanai-build-check.test（验证用，非正式域名）
+
+Android　/home/user/logs/b16/apk/.../app-release.apk
+　　 83,360,734 字节　sha256 7849854fe312e0dd1c6a21bebf03a88581fe0795fed418d51ace38cfeb64bd39
+　　 assets/index.android.bundle 含同一批新接口与中文文案
+```
