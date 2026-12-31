@@ -1,0 +1,38 @@
+{
+  "expo": {
+    "name": "YAN FITNESS",
+    "slug": "yanfitness",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "yanfitness",
+    "userInterfaceStyle": "dark",
+    "icon": "./assets/icon.png",
+    "splash": {
+      "image": "./assets/splash.png",
+      "backgroundColor": "#0d1117",
+      "resizeMode": "cover"
+    },
+    "ios": {
+      "bundleIdentifier": "com.yanfitness.app",
+      "buildNumber": "1",
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSCameraUsageDescription": "YAN FITNESS 需要使用相机拍摄训练视频和餐食照片，用于记录训练动作和估算营养。",
+        "NSPhotoLibraryUsageDescription": "YAN FITNESS 需要访问相册，以便你选择训练视频或餐食照片。",
+        "NSPhotoLibraryAddUsageDescription": "YAN FITNESS 需要保存训练视频到相册，方便你日后回看对比动作。",
+        "NSMicrophoneUsageDescription": "录制训练视频时需要麦克风记录你的呼吸与口令。"
+      }
+    },
+    "android": {
+      "package": "com.yanfitness.app",
+      "versionCode": 1,
+      "icon": "./assets/icon.png",
+      "permissions": [
+        "android.permission.INTERNET",
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO"
+      ]
+    },
+    "plugins": ["expo-secure-store", "expo-camera"]
+  }
+}

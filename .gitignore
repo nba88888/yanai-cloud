@@ -22,3 +22,8 @@ frontend/playwright-report/
 frontend/blob-report/
 # 第七阶段：Playwright 产物不入库
 frontend/.playwright/
+
+# YAN FITNESS：Expo 导出缓存不入库
+yanfitness/.expo/
+yanfitness/android/
+yanfitness/ios/

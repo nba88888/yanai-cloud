@@ -5,6 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.auth_cookies import CSRFMiddleware
 from app.config import settings
+from app.fitness import router as fitness_router
 from app.db import SessionLocal, ping
 from app.routers import (
     device_transfer as device_transfer_router,
@@ -53,6 +54,7 @@ app.include_router(agent_router.router)
 app.include_router(sources_router.router)
 app.include_router(founder_router.router)
 app.include_router(device_transfer_router.router)
+app.include_router(fitness_router.router)
 app.include_router(account.router)
 
 

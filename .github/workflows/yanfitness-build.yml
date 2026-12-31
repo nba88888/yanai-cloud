@@ -1,0 +1,315 @@
+name: yanfitness-build
+
+on:
+  push:
+    branches:
+      - product/mobile-foundation
+    paths:
+      - "yanfitness/**"
+      - ".github/workflows/yanfitness-build.yml"
+  workflow_dispatch:
+    inputs:
+      check_api_base:
+        description: "YAN FITNESS 构建验证模式：填一个仅用于验证打包链路的地址（生成物标明不得安装），正式包请留空并用仓库变量 YANFITNESS_API_BASE"
+        required: false
+        default: ""
+
+concurrency:
+  group: yanfitness-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    name: android-release-apk
+    runs-on: ubuntu-latest
+    # 正式包必须内置 API 地址：没有配置仓库变量 YANAI_API_BASE 时不出包（跳过而不是产出半成品）
+    if: ${{ vars.YANFITNESS_API_BASE != '' || inputs.check_api_base != '' }}
+    env:
+      EXPO_PUBLIC_API_BASE: ${{ vars.YANFITNESS_API_BASE || inputs.check_api_base }}
+      BUILD_CHECK: ${{ (vars.YANFITNESS_API_BASE == '' && inputs.check_api_base != '') && '1' || '0' }}
+    defaults:
+      run:
+        working-directory: yanfitness
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 构建模式说明
+        run: |
+          if [ "${BUILD_CHECK}" = "1" ]; then
+            echo "::warning::当前为构建验证模式（无正式域名），产物仅用于验证打包链路，禁止安装到手机当成正式版。"
+          else
+            echo "正式构建模式，API base = ${EXPO_PUBLIC_API_BASE}"
+          fi
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: yanfitness/package-lock.json
+
+      - name: Validate production API base（严格公网 HTTPS 校验）
+        run: python3 "${GITHUB_WORKSPACE}/scripts/gate_api_base.py" "$EXPO_PUBLIC_API_BASE" "${BUILD_CHECK}"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type check
+        run: npx tsc --noEmit
+
+      - name: Unit tests
+        run: npx jest --ci
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Expo prebuild (android)
+        run: npx expo prebuild --platform android --no-install --clean
+
+      - name: Gradle assembleRelease
+        working-directory: yanfitness/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease -x lint -x test --no-daemon
+
+      - name: Verify APK carries production API host
+        working-directory: yanfitness/android
+        run: |
+          set -euo pipefail
+          : "${EXPO_PUBLIC_API_BASE:?缺少正式 API 地址，不能出正式 APK}"
+          HOST=$(python3 -c "import os,urllib.parse;print(urllib.parse.urlparse(os.environ['EXPO_PUBLIC_API_BASE']).hostname)")
+          rm -rf /tmp/apkcheck && mkdir -p /tmp/apkcheck
+          unzip -q -o app/build/outputs/apk/release/app-release.apk 'assets/*' -d /tmp/apkcheck
+          BUNDLE=$(find /tmp/apkcheck -name '*.bundle' | head -n 1)
+          echo "bundle=$BUNDLE host=$HOST"
+          if ! grep -aq "$HOST" "$BUNDLE"; then
+            echo "::error::APK 内未找到正式域名 $HOST，构建终止。"
+            exit 1
+          fi
+          echo "OK: APK 内已内置正式域名 $HOST"
+          unzip -q -o app/build/outputs/apk/release/app-release.apk 'AndroidManifest.xml' -d /tmp/apkcheck
+          echo "manifest extracted"
+
+      - name: Checksum APK
+        working-directory: yanfitness/android
+        run: |
+          ls -l app/build/outputs/apk/release/
+          sha256sum app/build/outputs/apk/release/app-release.apk | tee /home/runner/apk.sha256
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.BUILD_CHECK == '1' && 'BUILD-CHECK-not-for-install-yanfitness-android-apk' || 'yanfitness-android-apk' }}
+          path: |
+            yanfitness/android/app/build/outputs/apk/release/app-release.apk
+            /home/runner/apk.sha256
+          retention-days: 14
+
+  ios:
+    name: ios-unsigned-ipa
+    runs-on: macos-latest
+    if: ${{ vars.YANFITNESS_API_BASE != '' || inputs.check_api_base != '' }}
+    env:
+      EXPO_PUBLIC_API_BASE: ${{ vars.YANFITNESS_API_BASE || inputs.check_api_base }}
+      BUILD_CHECK: ${{ (vars.YANFITNESS_API_BASE == '' && inputs.check_api_base != '') && '1' || '0' }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: yanfitness
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: yanfitness/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Validate production API base（与 Android 完全一致的严格公网 HTTPS 校验）
+        run: python3 "${GITHUB_WORKSPACE}/scripts/gate_api_base.py" "$EXPO_PUBLIC_API_BASE" "${BUILD_CHECK}"
+
+      - name: Expo prebuild (ios)
+        run: npx expo prebuild --platform ios --no-install --clean
+
+      - name: Patch fmt pod for new clang (consteval 兼容)
+        working-directory: yanfitness
+        run: |
+          python3 - <<'PYEOF'
+          path = "ios/Podfile"
+          src = open(path).read()
+          inject = """
+            installer.pods_project.targets.each do |target|
+              if true
+                target.build_configurations.each do |config|
+                  defs = config.build_settings['GCC_PREPROCESSOR_DEFINITIONS'] || ['$(inherited)']
+                  defs = [defs] if defs.is_a?(String)
+                  defs += ['FMT_USE_CONSTEVAL=0', 'FMT_CONSTEVAL=']
+                  config.build_settings['GCC_PREPROCESSOR_DEFINITIONS'] = defs.uniq
+                  config.build_settings['CLANG_CXX_LANGUAGE_STANDARD'] = 'c++17'
+                end
+              end
+            end
+          """
+          marker = "  post_install do |installer|"
+          assert marker in src, "Podfile 缺少 post_install 钩子"
+          src = src.replace(marker, marker + inject, 1)
+          open(path, "w").write(src)
+          print("fmt 补丁已注入")
+          PYEOF
+          grep -n "FMT_USE_CONSTEVAL" ios/Podfile
+
+      - name: CocoaPods install
+        working-directory: yanfitness/ios
+        run: pod install --repo-update
+
+      - name: Verify fmt build settings applied
+        working-directory: yanfitness
+        run: |
+          set -euo pipefail
+          echo "--- Podfile 片段 ---"
+          grep -n "CLANG_CXX_LANGUAGE_STANDARD" ios/Podfile || { echo "::error::Podfile 未注入 C++17 设置"; exit 1; }
+          echo "--- Pods 工程实际设置 ---"
+          python3 - <<'PYEOF'
+          import re, sys
+          pbx = open("ios/Pods/Pods.xcodeproj/project.pbxproj").read()
+          # 找到 fmt target 对应的 build configuration 区块，确认 c++17 已写入
+          hits = [m.start() for m in re.finditer(r'CLANG_CXX_LANGUAGE_STANDARD = "?c\+\+17"?', pbx)]
+          print("c++17 设置出现次数:", len(hits))
+          if not hits:
+              sys.exit("fmt 未使用 c++17，编译参数未生效")
+          PYEOF
+
+      - name: Force fmt xcconfig to C++17
+        working-directory: yanfitness/ios
+        run: |
+          python3 - <<'PYEOF'
+          import glob, re, sys
+          files = glob.glob("Pods/Target Support Files/fmt/*.xcconfig")
+          print("xcconfig 文件:", files)
+          if not files:
+              sys.exit("未找到 fmt 的 xcconfig，无法覆盖 pod_target_xcconfig")
+          touched = 0
+          for path in files:
+              src = open(path).read()
+              out, n = re.subn(
+                  r"CLANG_CXX_LANGUAGE_STANDARD = c\+\+20",
+                  "CLANG_CXX_LANGUAGE_STANDARD = c++17",
+                  src,
+              )
+              if n:
+                  open(path, "w").write(out)
+                  touched += n
+              for line in open(path):
+                  if "CLANG_CXX_LANGUAGE_STANDARD" in line:
+                      print(f"{path}: {line.strip()}")
+          print("替换次数:", touched)
+          if touched == 0:
+              sys.exit("fmt 仍为 c++20，覆盖未生效")
+          # 关键：即使 -std=c++17，Apple clang 仍可能定义 __cpp_consteval，
+          # fmt 会继续走 consteval 分支，因此直接在 fmt 的 xcconfig 里关掉。
+          for path in files:
+              body = open(path).read()
+              if "FMT_USE_CONSTEVAL=0" in body:
+                  continue
+              if not body.endswith("\n"):
+                  body += "\n"
+              body += "GCC_PREPROCESSOR_DEFINITIONS = $(inherited) FMT_USE_CONSTEVAL=0\n"
+              open(path, "w").write(body)
+          for path in files:
+              for line in open(path):
+                  if "GCC_PREPROCESSOR_DEFINITIONS" in line or "CLANG_CXX_LANGUAGE_STANDARD" in line:
+                      print(f"{path}: {line.strip()}")
+          PYEOF
+
+      - name: Patch fmt base.h to disable consteval
+        working-directory: yanfitness/ios
+        run: |
+          python3 - <<'PYEOF'
+          import re, sys
+          import os
+          path = "Pods/fmt/include/fmt/base.h"
+          os.chmod(path, 0o644)
+          src = open(path).read()
+          hits = len(re.findall(r"FMT_USE_CONSTEVAL", src))
+          print("base.h 中 FMT_USE_CONSTEVAL 出现次数:", hits)
+          out, n1 = re.subn(
+              r"(#if FMT_USE_CONSTEVAL\s*\n\s*#\s*define FMT_CONSTEVAL\s+consteval)",
+              r"#undef FMT_USE_CONSTEVAL\n#define FMT_USE_CONSTEVAL 0\n\1",
+              src,
+              count=1,
+          )
+          n2 = 0
+          if out is src or n1 == 0:
+              out, n2 = re.subn(r"#\s*define FMT_USE_CONSTEVAL 1", "#define FMT_USE_CONSTEVAL 0", src)
+          changed = out != src
+          print("定向插入次数:", n1, "强制置 0 次数:", n2)
+          if not changed:
+              sys.exit("两种补丁都未命中，需人工核对 fmt 源码版本")
+          open(path, "w").write(out)
+          for i, line in enumerate(open(path), 1):
+              if "FMT_USE_CONSTEVAL" in line:
+                  print(f"{i}: {line.rstrip()}")
+          print("base.h 补丁完成")
+          PYEOF
+
+      - name: Build unsigned app
+        working-directory: yanfitness/ios
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -workspace *.xcworkspace \
+            -scheme "$(ls -d *.xcodeproj | sed 's/\.xcodeproj$//')" \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build 2>&1 | tee xcodebuild.log | grep -E 'error:|warning: .*fmt|BUILD (SUCCEEDED|FAILED)|The following build commands failed' -A3 | tail -n 200
+
+      - name: Upload xcodebuild log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: yanfitness-ios-xcodebuild-log
+          path: mobile/ios/xcodebuild.log
+          retention-days: 7
+          if-no-files-found: warn
+
+      - name: Verify IPA carries production API host
+        working-directory: yanfitness/ios
+        run: |
+          set -euo pipefail
+          : "${EXPO_PUBLIC_API_BASE:?缺少正式 API 地址，不能出正式 IPA}"
+          HOST=$(python3 -c "import os,urllib.parse;print(urllib.parse.urlparse(os.environ['EXPO_PUBLIC_API_BASE']).hostname)")
+          BUNDLE=$(ls build/Build/Products/Release-iphoneos/*.app/main.jsbundle | head -n 1)
+          echo "bundle=$BUNDLE host=$HOST"
+          if ! grep -aq "$HOST" "$BUNDLE"; then
+            echo "::error::IPA 内未找到正式域名 $HOST，安装后无法直连后端，构建终止。"
+            exit 1
+          fi
+          echo "OK: IPA 内已内置正式域名 $HOST"
+
+      - name: Package unsigned ipa
+        working-directory: yanfitness/ios
+        run: |
+          APP=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
+          echo "app=$APP"
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -qry yanfitness-unsigned.ipa Payload
+          sha256sum yanfitness-unsigned.ipa | tee ipa.sha256
+          ls -l yanfitness-unsigned.ipa
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.BUILD_CHECK == '1' && 'BUILD-CHECK-not-for-install-yanfitness-ios-ipa' || 'yanfitness-ios-unsigned-ipa' }}
+          path: |
+            mobile/ios/yanfitness-unsigned.ipa
+            mobile/ios/ipa.sha256
+          retention-days: 14
