@@ -67,7 +67,10 @@ jobs:
         working-directory: mobile/android
         run: |
           set -euo pipefail
-          HOST=$(python3 -c "import os,urllib.parse;print(urllib.parse.urlparse(os.environ['EXPO_PUBLIC_API_BASE']).hostname)")
+          HOST=""
+          if [ -n "${EXPO_PUBLIC_API_BASE:-}" ]; then
+            HOST=$(python3 -c "import os,urllib.parse;print(urllib.parse.urlparse(os.environ['EXPO_PUBLIC_API_BASE']).hostname)")
+          fi
           rm -rf /tmp/apkcheck && mkdir -p /tmp/apkcheck
           unzip -q -o app/build/outputs/apk/release/app-release.apk 'assets/*' -d /tmp/apkcheck
           BUNDLE=$(find /tmp/apkcheck -name '*.bundle' | head -n 1)
@@ -282,7 +285,10 @@ jobs:
         working-directory: mobile/ios
         run: |
           set -euo pipefail
-          HOST=$(python3 -c "import os,urllib.parse;print(urllib.parse.urlparse(os.environ['EXPO_PUBLIC_API_BASE']).hostname)")
+          HOST=""
+          if [ -n "${EXPO_PUBLIC_API_BASE:-}" ]; then
+            HOST=$(python3 -c "import os,urllib.parse;print(urllib.parse.urlparse(os.environ['EXPO_PUBLIC_API_BASE']).hostname)")
+          fi
           rm -rf /tmp/ipacheck && mkdir -p /tmp/ipacheck
           unzip -q -o build/Build/Products/Release-iphoneos/*.app/main.jsbundle -d /tmp/ipacheck
           if [ -n "${HOST}" ]; then
