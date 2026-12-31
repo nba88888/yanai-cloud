@@ -17,6 +17,8 @@ jobs:
   android:
     name: android-release-apk
     runs-on: ubuntu-latest
+    # 正式包必须内置 API 地址：没有配置仓库变量 YANAI_API_BASE 时不出包（跳过而不是产出半成品）
+    if: ${{ vars.YANAI_API_BASE != '' }}
     env:
       EXPO_PUBLIC_API_BASE: ${{ vars.YANAI_API_BASE }}
     defaults:
@@ -34,8 +36,8 @@ jobs:
       - name: Require production API base
         run: |
           if [ -z "${EXPO_PUBLIC_API_BASE}" ]; then
-            echo "未注入 YANAI_API_BASE：包内不内置任何服务器地址，客户端首次启动必须由用户填写正式地址（fail closed）。"
-            exit 0
+            echo "::error::未配置仓库变量 YANAI_API_BASE。正式版必须内置 API 地址，不允许产出需要用户手填网址的安装包；构建终止。"
+            exit 1
           fi
           case "$EXPO_PUBLIC_API_BASE" in
             *localhost*|*127.0.0.1*|*10.0.2.2*|*0.0.0.0*)
@@ -71,19 +73,17 @@ jobs:
         working-directory: mobile/android
         run: |
           set -euo pipefail
-          HOST=""
-          if [ -n "${EXPO_PUBLIC_API_BASE:-}" ]; then
-            HOST=$(python3 -c "import os,urllib.parse;print(urllib.parse.urlparse(os.environ['EXPO_PUBLIC_API_BASE']).hostname)")
-          fi
+          : "${EXPO_PUBLIC_API_BASE:?缺少正式 API 地址，不能出正式 APK}"
+          HOST=$(python3 -c "import os,urllib.parse;print(urllib.parse.urlparse(os.environ['EXPO_PUBLIC_API_BASE']).hostname)")
           rm -rf /tmp/apkcheck && mkdir -p /tmp/apkcheck
           unzip -q -o app/build/outputs/apk/release/app-release.apk 'assets/*' -d /tmp/apkcheck
           BUNDLE=$(find /tmp/apkcheck -name '*.bundle' | head -n 1)
-          echo "bundle=$BUNDLE host=${HOST:-<未注入>}"
-          if [ -n "${HOST}" ]; then
-            grep -aq "$HOST" "$BUNDLE" && echo "OK: bundle 内含正式域名 $HOST"
-          else
-            grep -aq "yanai.api_base" "$BUNDLE" && echo "OK: bundle 内含服务器配置页，未内置任何默认地址"
+          echo "bundle=$BUNDLE host=$HOST"
+          if ! grep -aq "$HOST" "$BUNDLE"; then
+            echo "::error::APK 内未找到正式域名 $HOST，构建终止。"
+            exit 1
           fi
+          echo "OK: APK 内已内置正式域名 $HOST"
           unzip -q -o app/build/outputs/apk/release/app-release.apk 'AndroidManifest.xml' -d /tmp/apkcheck
           echo "manifest extracted"
 
@@ -105,6 +105,7 @@ jobs:
   ios:
     name: ios-unsigned-ipa
     runs-on: macos-latest
+    if: ${{ vars.YANAI_API_BASE != '' }}
     env:
       EXPO_PUBLIC_API_BASE: ${{ vars.YANAI_API_BASE }}
     timeout-minutes: 45
@@ -128,8 +129,8 @@ jobs:
         working-directory: mobile
         run: |
           if [ -z "${EXPO_PUBLIC_API_BASE}" ]; then
-            echo "未注入 YANAI_API_BASE：IPA 内不内置服务器地址，首次启动进入服务器配置页。"
-            exit 0
+            echo "::error::未配置仓库变量 YANAI_API_BASE。正式版 IPA 必须内置 API 地址，不允许出现要用户手填网址的界面；构建终止。"
+            exit 1
           fi
           case "$EXPO_PUBLIC_API_BASE" in
             *localhost*|*127.0.0.1*|*10.0.2.2*|*0.0.0.0*)
@@ -289,17 +290,15 @@ jobs:
         working-directory: mobile/ios
         run: |
           set -euo pipefail
-          HOST=""
-          if [ -n "${EXPO_PUBLIC_API_BASE:-}" ]; then
-            HOST=$(python3 -c "import os,urllib.parse;print(urllib.parse.urlparse(os.environ['EXPO_PUBLIC_API_BASE']).hostname)")
-          fi
+          : "${EXPO_PUBLIC_API_BASE:?缺少正式 API 地址，不能出正式 IPA}"
+          HOST=$(python3 -c "import os,urllib.parse;print(urllib.parse.urlparse(os.environ['EXPO_PUBLIC_API_BASE']).hostname)")
           BUNDLE=$(ls build/Build/Products/Release-iphoneos/*.app/main.jsbundle | head -n 1)
-          echo "bundle=$BUNDLE"
-          if [ -n "${HOST}" ]; then
-            grep -aq "$HOST" "$BUNDLE" && echo "OK: bundle 内含正式域名 $HOST"
-          else
-            grep -aq "yanai.api_base" "$BUNDLE" && echo "OK: bundle 内含服务器配置页，未内置默认地址"
+          echo "bundle=$BUNDLE host=$HOST"
+          if ! grep -aq "$HOST" "$BUNDLE"; then
+            echo "::error::IPA 内未找到正式域名 $HOST，安装后无法直连后端，构建终止。"
+            exit 1
           fi
+          echo "OK: IPA 内已内置正式域名 $HOST"
 
       - name: Package unsigned ipa
         working-directory: mobile/ios

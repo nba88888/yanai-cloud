@@ -1,0 +1,36 @@
+[Unit]
+Description=YanAI API (FastAPI/uvicorn)
+Documentation=https://github.com/nba88888/yanai-cloud
+After=network-online.target postgresql.service
+Wants=network-online.target
+# 与小贝客服网完全独立：不共用本单元、不共用户、不共用工作目录
+Conflicts=
+
+[Service]
+Type=simple
+User=yanai
+Group=yanai
+WorkingDirectory=/opt/yanai/backend
+EnvironmentFile=/etc/yanai/yanai.env
+ExecStart=/opt/yanai/backend/.venv/bin/uvicorn app.main:app \
+    --host 127.0.0.1 --port 8000 \
+    --workers 2 \
+    --proxy-headers --forwarded-allow-ips=127.0.0.1 \
+    --timeout-keep-alive 75
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=always
+RestartSec=3
+# 流式响应取消要尽快回收，避免请求堆积
+TimeoutStopSec=20
+KillSignal=SIGINT
+
+# 基础加固
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/yanai /var/log/yanai
+LimitNOFILE=65535
+
+[Install]
+WantedBy=multi-user.target

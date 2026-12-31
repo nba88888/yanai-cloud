@@ -111,6 +111,44 @@ export function assertProductionReady(info: ApiBaseInfo, isDev: boolean): void {
   }
 }
 
+/** 带重试的连接探测参数。默认 3 次，退避 0.8s / 1.6s。 */
+export type RetryProbeOptions = {
+  attempts?: number;
+  delaysMs?: number[];
+  timeoutMs?: number;
+  sleep?: (ms: number) => Promise<void>;
+  onAttempt?: (info: { attempt: number; total: number; error: string }) => void;
+};
+
+export type RetryProbeResult = ConnectionProbeResult & { attempts: number };
+
+const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/**
+ * 启动时连接正式服务器：失败按退避重试，全部失败才判定离线。
+ * 每次失败都通过 onAttempt 回报中文原因，界面据此显示"第 N/M 次连接失败：…"。
+ */
+export async function probeWithRetry(
+  baseUrl: string,
+  doFetch: (url: string, init?: { signal?: AbortSignal }) => Promise<{ ok: boolean; status: number; json: () => Promise<unknown> }>,
+  options: RetryProbeOptions = {},
+): Promise<RetryProbeResult> {
+  const attempts = Math.max(1, options.attempts ?? 3);
+  const delays = options.delaysMs ?? [800, 1600];
+  const sleep = options.sleep ?? defaultSleep;
+  let lastError = "未知错误";
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    const result = await probeConnection(baseUrl, doFetch, options.timeoutMs);
+    if (result.ok) return { ...result, attempts: attempt };
+    lastError = result.error;
+    options.onAttempt?.({ attempt, total: attempts, error: result.error });
+    if (attempt < attempts) {
+      await sleep(delays[Math.min(attempt - 1, delays.length - 1)] ?? 0);
+    }
+  }
+  return { ok: false, error: lastError, attempts };
+}
+
 export type ConnectionProbeResult =
   | { ok: true; latencyMs: number; status: string }
   | { ok: false; error: string };

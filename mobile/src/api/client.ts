@@ -12,6 +12,7 @@ import {
   normalizeBase,
   validateServerBase,
   probeConnection,
+  probeWithRetry,
   resolveApiBase,
   resolveRuntimeBase,
   type ApiBaseInfo,
@@ -84,6 +85,21 @@ export async function clearServerBase(): Promise<void> {
 /** 启动校验：没有可用服务器地址时返回 false（fail closed，不进入登录流程）。 */
 export function hasServerBase(): boolean {
   return apiBase().length > 0;
+}
+
+/** 启动时连接正式服务器（带重试）；没有内置地址时直接判定为配置缺失。 */
+export async function connectWithRetry(
+  onAttempt?: (info: { attempt: number; total: number; error: string }) => void,
+): Promise<{ ok: boolean; error?: string; attempts: number; latencyMs?: number; status?: string }> {
+  const base = apiBase();
+  if (!base) {
+    return { ok: false, attempts: 0, error: "安装包未内置服务器地址" };
+  }
+  return probeWithRetry(base, (url, init) => expoFetch(url, init) as unknown as Promise<{
+    ok: boolean;
+    status: number;
+    json: () => Promise<unknown>;
+  }>, { onAttempt });
 }
 
 /** 登录页/设置页用的连接检测：真实请求 /health。 */
