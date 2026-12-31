@@ -207,6 +207,28 @@ jobs:
                       print(f"{path}: {line.strip()}")
           PYEOF
 
+      - name: Patch fmt base.h to disable consteval
+        working-directory: mobile/ios
+        run: |
+          python3 - <<'PYEOF'
+          import sys
+          path = "Pods/fmt/include/fmt/base.h"
+          src = open(path).read()
+          marker = "#if FMT_USE_CONSTEVAL\n#  define FMT_CONSTEVAL consteval"
+          if marker not in src:
+              sys.exit("未找到 FMT_USE_CONSTEVAL 分支，fmt 版本不符")
+          patched = src.replace(
+              marker,
+              "#undef FMT_USE_CONSTEVAL\n#define FMT_USE_CONSTEVAL 0\n" + marker,
+              1,
+          )
+          open(path, "w").write(patched)
+          for i, line in enumerate(open(path), 1):
+              if "FMT_USE_CONSTEVAL" in line and 130 <= i <= 150:
+                  print(f"{i}: {line.rstrip()}")
+          print("base.h 已禁止 consteval")
+          PYEOF
+
       - name: Build unsigned app
         working-directory: mobile/ios
         run: |
