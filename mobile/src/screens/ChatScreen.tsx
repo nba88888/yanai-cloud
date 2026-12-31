@@ -30,9 +30,11 @@ type Props = {
   user?: User | null;
   /** 访客点"绑定邮箱"时切到绑定流程 */
   onBindAccount?: () => void;
+  /** 旧设备给新设备授权 */
+  onApproveDevice?: () => void;
 };
 
-export function ChatScreen({ onLogout, user, onBindAccount }: Props) {
+export function ChatScreen({ onLogout, user, onBindAccount, onApproveDevice }: Props) {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [currentId, setCurrentId] = useState<number | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
@@ -259,6 +261,11 @@ export function ChatScreen({ onLogout, user, onBindAccount }: Props) {
         </View>
         <View style={styles.accountBar}>
           <Text style={styles.accountLabel}>{accountTitle(user ?? null)}</Text>
+          {onApproveDevice && (
+            <Pressable onPress={onApproveDevice}>
+              <Text style={styles.link}>授权新设备</Text>
+            </Pressable>
+          )}
           {guestHint(user ?? null) && onBindAccount && (
             <Pressable onPress={onBindAccount}>
               <Text style={styles.link}>绑定邮箱同步</Text>

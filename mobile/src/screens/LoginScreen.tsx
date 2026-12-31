@@ -24,13 +24,15 @@ type Props = {
   onSkipGuest?: () => void;
   /** 进来就是绑定流程 */
   bindMode?: boolean;
+  /** 换新手机：用旧设备授权这台设备，不新建身份 */
+  onTransferDevice?: () => void;
 };
 
 /**
  * 登录页：默认只让用户做一件事——填邮箱、收一条验证码。
  * 密码登录收在次级入口里，不打扰第一次使用的人。
  */
-export function LoginScreen({ onLoggedIn, currentUser, onSkipGuest, bindMode }: Props) {
+export function LoginScreen({ onLoggedIn, currentUser, onSkipGuest, bindMode, onTransferDevice }: Props) {
   const binding = bindMode ?? isGuest(currentUser ?? null);
   const [stage, setStage] = useState<"email" | "code" | "password">("email");
   const [email, setEmail] = useState(currentUser?.email ?? "");
@@ -243,6 +245,12 @@ export function LoginScreen({ onLoggedIn, currentUser, onSkipGuest, bindMode }: 
         {!binding && onSkipGuest && (
           <Pressable onPress={() => void enterAsGuest()} disabled={busy} style={styles.ghost}>
             <Text style={styles.ghostText}>先随便逛逛，不登录也能用</Text>
+          </Pressable>
+        )}
+
+        {!binding && onTransferDevice && (
+          <Pressable onPress={onTransferDevice} disabled={busy}>
+            <Text style={styles.conn}>换了新手机？用旧设备授权这台设备</Text>
           </Pressable>
         )}
 

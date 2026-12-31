@@ -48,7 +48,9 @@ def test_init_refused_when_server_token_not_configured(client_factory, monkeypat
 def test_status_before_init_and_wrong_token_denied(client_factory, monkeypatch):
     monkeypatch.setattr(settings, "founder_init_token", TOKEN)
     c = client_factory()
-    assert c.get("/api/v1/founder/status").json() == {"initialized": False, "founder_email": None}
+    status_data = c.get("/api/v1/founder/status").json()
+    assert status_data["initialized"] is False
+    assert "founder_email" not in status_data, "未认证接口不得泄露创始人邮箱"
 
     res = _init(c, token="wrong-token-000000000000")
     assert res.status_code == 403, res.text
@@ -69,7 +71,8 @@ def test_init_succeeds_once_and_cannot_repeat(client_factory, monkeypatch):
 
     status_data = c.get("/api/v1/founder/status").json()
     assert status_data["initialized"] is True
-    assert status_data["founder_email"] == "founder@example.com"
+    assert "founder_email" not in status_data, "未认证接口不得泄露创始人邮箱"
+    assert "founder@example.com" not in str(status_data)
 
     again = _init(c, email="someone-else@example.com")
     assert again.status_code == 409, again.text

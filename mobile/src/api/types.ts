@@ -123,3 +123,21 @@ export type ModelInfo = {
 };
 
 export type ModelCatalog = { models: ModelInfo[]; configured_count: number };
+
+/** 跨设备迁移：新设备发起后拿到的一次性口令与认领密匙 */
+export type TransferTicket = {
+  transfer_id: number;
+  code: string;
+  claim_token: string;
+  expires_in: number;
+  qr_payload: string;
+  message: string;
+};
+
+/** 旧设备批准前看到的预览（不含任何令牌） */
+export type TransferPreview = {
+  transfer_id: number;
+  device_name: string;
+  platform: string;
+  remaining_seconds: number;
+};

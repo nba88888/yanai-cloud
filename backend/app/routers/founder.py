@@ -35,11 +35,11 @@ class AdminPayload(BaseModel):
 
 @router.get("/status")
 def founder_status(db: Session = Depends(get_db)) -> dict:
-    """给客户端判断"是否需要展示创始人初始化入口"，不泄露任何凭证。"""
+    """未认证接口：只回答"创始人是否已初始化"，绝不返回创始人邮箱或任何身份信息。"""
     founder = get_founder(db)
     return {
         "initialized": founder is not None,
-        "founder_email": founder.email if founder else None,
+        "can_initialize": founder is None,
     }
 
 

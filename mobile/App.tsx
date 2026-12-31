@@ -20,6 +20,8 @@ import { ChatScreen } from "./src/screens/ChatScreen";
 import { ConnectingScreen } from "./src/screens/ConnectingScreen";
 import { ServerSetupScreen } from "./src/screens/ServerSetupScreen";
 import { LoginScreen } from "./src/screens/LoginScreen";
+import { TransferApproveScreen } from "./src/screens/TransferApproveScreen";
+import { TransferNewDeviceScreen } from "./src/screens/TransferNewDeviceScreen";
 import { theme } from "./src/theme";
 
 /**
@@ -40,6 +42,8 @@ type Boot =
   | "needsSetup"
   | "locked"
   | "login"
+  | "transferNew"   // 新设备：展示二维码等旧设备批准
+  | "transferApprove" // 旧设备：扫码并明确批准
   | "loggedIn";
 
 export default function App() {
@@ -258,7 +262,36 @@ export default function App() {
               setBoot("loggedIn");
             }}
             onSkipGuest={() => void enterApp()}
+            onTransferDevice={() => setBoot("transferNew")}
           />
+        </SafeAreaView>
+      </SafeAreaProvider>
+    );
+  }
+
+  if (boot === "transferNew") {
+    return (
+      <SafeAreaProvider>
+        <StatusBar barStyle="light-content" />
+        <SafeAreaView style={styles.flex}>
+          <TransferNewDeviceScreen
+            onCancel={() => void enterApp()}
+            onClaimed={(next) => {
+              setUser(next);
+              setBoot("loggedIn");
+            }}
+          />
+        </SafeAreaView>
+      </SafeAreaProvider>
+    );
+  }
+
+  if (boot === "transferApprove") {
+    return (
+      <SafeAreaProvider>
+        <StatusBar barStyle="light-content" />
+        <SafeAreaView style={styles.flex}>
+          <TransferApproveScreen onBack={() => setBoot("loggedIn")} onApproved={() => setBoot("loggedIn")} />
         </SafeAreaView>
       </SafeAreaProvider>
     );
@@ -275,6 +308,7 @@ export default function App() {
             setBinding(true);
             setBoot("login");
           }}
+          onApproveDevice={() => setBoot("transferApprove")}
         />
       </SafeAreaView>
     </SafeAreaProvider>

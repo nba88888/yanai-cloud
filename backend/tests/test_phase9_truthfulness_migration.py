@@ -9,6 +9,20 @@ def _inspector(engine):
     return inspect(engine)
 
 
+def _single_alembic_head() -> str:
+    from pathlib import Path
+
+    from alembic.config import Config
+    from alembic.script import ScriptDirectory
+
+    backend = Path(__file__).resolve().parents[1]
+    cfg = Config(str(backend / "alembic.ini"))
+    cfg.set_main_option("script_location", str(backend / "migrations"))
+    heads = ScriptDirectory.from_config(cfg).get_heads()
+    assert len(heads) == 1, f"迁移脚本必须只有一个 head，当前是 {heads}"
+    return heads[0]
+
+
 def test_mig_01_tables_and_columns(engine):
     insp = _inspector(engine)
     tables = set(insp.get_table_names())
@@ -70,7 +84,8 @@ def test_mig_02_downgrade_roundtrip_is_covered_by_fixture(engine):
     """会话级 fixture 已执行 downgrade base → upgrade head；这里确认 head 是唯一版本。"""
     with engine.begin() as conn:
         version = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-    assert version == "a1c9e7f20b31"
+    # 不写死版本号：从 Alembic 脚本目录动态取当前唯一 head，未来新增迁移不会让这条测试失效
+    assert version == _single_alembic_head()
 
 
 def test_mig_03_legacy_rows_readable(engine):

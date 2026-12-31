@@ -16,6 +16,7 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import HTTPException, Request, status
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.config import settings
@@ -92,7 +93,13 @@ def init_founder(db: Session, request: Request, raw_email: str, token: str) -> U
         user.role = ROLE_FOUNDER
         if not (user.display_name or "").strip() or user.display_name == "盐AI用户":
             user.display_name = "创始人"
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        # 并发初始化时数据库唯一索引只放一个人进来，另一个人必须失败（不是"都成功"）
+        db.rollback()
+        log_event(db, "founder_init_denied", request, detail="并发初始化，已存在创始人")
+        raise HTTPException(status.HTTP_409_CONFLICT, "创始人已经初始化过，不能再次初始化")
     db.refresh(user)
     log_event(db, "founder_init", request, user_id=user.id, detail=f"创始人初始化成功：{email}")
     return user

@@ -29,6 +29,8 @@ import type {
   KnowledgeFile,
   Message,
   ModelCatalog,
+  TransferPreview,
+  TransferTicket,
   User,
 } from "./types";
 import { SseDecoder, type ChatEvent } from "./sse";
@@ -294,6 +296,34 @@ export const api = {
     const body = await request<AuthResult>("/api/v1/auth/email/link/verify", {
       method: "POST",
       body: JSON.stringify({ token }),
+    });
+    await saveAuth(body);
+    return body;
+  },
+
+  /** 跨设备迁移：新设备发起，拿到口令 + 二维码内容 + 认领密匙（密匙只在本机保存）。 */
+  transferRequest: (deviceName: string) =>
+    request<TransferTicket>("/api/v1/auth/device-transfer/request", {
+      method: "POST",
+      body: JSON.stringify({ device_name: deviceName, platform: Platform.OS }),
+    }),
+
+  /** 旧设备：批准前预览（只显示设备名与剩余时间，不返回令牌）。 */
+  transferPreview: (code: string) =>
+    request<TransferPreview>(`/api/v1/auth/device-transfer/${encodeURIComponent(code)}`),
+
+  /** 旧设备：明确批准。 */
+  transferApprove: (code: string) =>
+    request<{ ok: boolean; transfer_id: number; device_name: string; message: string }>(
+      `/api/v1/auth/device-transfer/${encodeURIComponent(code)}/approve`,
+      { method: "POST", body: "{}" },
+    ),
+
+  /** 新设备：凭认领密匙换到原 user_id 的登录会话。 */
+  transferClaim: async (code: string, claimToken: string): Promise<AuthResult> => {
+    const body = await request<AuthResult>(`/api/v1/auth/device-transfer/${encodeURIComponent(code)}/claim`, {
+      method: "POST",
+      body: JSON.stringify({ claim_token: claimToken }),
     });
     await saveAuth(body);
     return body;

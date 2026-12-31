@@ -15,7 +15,7 @@ import secrets
 from datetime import datetime, timedelta, timezone
 
 from fastapi import HTTPException, Request, status
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.config import settings
@@ -114,8 +114,11 @@ def approve_transfer(db: Session, request: Request, code: str, user: User) -> di
 
 
 def claim_transfer(db: Session, request: Request, code: str, claim_token: str):
+    # 行级锁：两台设备同时认领同一口令时，只有先拿到锁的那次能成功，另一次看到 claimed 被拒
     row = db.scalar(
-        select(DeviceTransferRequest).where(DeviceTransferRequest.code_hash == _hmac(normalize_code(code)))
+        select(DeviceTransferRequest)
+        .where(DeviceTransferRequest.code_hash == _hmac(normalize_code(code)))
+        .with_for_update()
     )
     if row is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "口令不存在或已失效")
@@ -135,8 +138,18 @@ def claim_transfer(db: Session, request: Request, code: str, claim_token: str):
     if owner is None:
         raise HTTPException(status.HTTP_409_CONFLICT, "授权用户不存在，请重新发起")
 
+    # 原子占位：只有把 approved 改成 claimed 的那一次才算认领成功，
+    # 并发第二个人 rowcount=0，直接拒绝，绝不出现同一口令换出两个会话
+    claimed = db.execute(
+        update(DeviceTransferRequest)
+        .where(DeviceTransferRequest.id == row.id, DeviceTransferRequest.status == "approved")
+        .values(status="claimed")
+    )
+    if claimed.rowcount != 1:
+        db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, "该口令已经被人使用，请在新设备上重新发起")
+
     session, refresh_token = create_session(db, owner.id, request)
-    row.status = "claimed"
     row.session_id = session.id
     db.commit()
     log_event(db, "device_transfer_claimed", request, user_id=owner.id, detail=f"transfer_id={row.id}")
