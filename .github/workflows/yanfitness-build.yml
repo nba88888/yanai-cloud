@@ -276,7 +276,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: yanfitness-ios-xcodebuild-log
-          path: mobile/ios/xcodebuild.log
+          path: yanfitness/ios/xcodebuild.log
           retention-days: 7
           if-no-files-found: warn
 
@@ -310,6 +310,6 @@ jobs:
         with:
           name: ${{ env.BUILD_CHECK == '1' && 'BUILD-CHECK-not-for-install-yanfitness-ios-ipa' || 'yanfitness-ios-unsigned-ipa' }}
           path: |
-            mobile/ios/yanfitness-unsigned.ipa
-            mobile/ios/ipa.sha256
+            yanfitness/ios/yanfitness-unsigned.ipa
+            yanfitness/ios/ipa.sha256
           retention-days: 14
