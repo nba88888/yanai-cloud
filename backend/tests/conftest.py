@@ -47,10 +47,32 @@ def engine(apply_migrations):
     eng.dispose()
 
 
+RESET_LOCK_TIMEOUT = "15s"
+
+
+def reset_database(conn) -> None:
+    """清空业务表。
+
+    TRUNCATE 需要 ACCESS EXCLUSIVE 锁：只要库里还残留一条"idle in transaction"的连接
+    （例如某个流式用例中途放弃读流，请求作用域的会话没被释放），TRUNCATE 就会无限期等锁，
+    整套测试卡死。这里先清掉这类残留连接，再给 TRUNCATE 设置锁超时，让它要么成功要么
+    快速报错，而不是静默挂起。
+    """
+    conn.execute(text(f"SET lock_timeout = '{RESET_LOCK_TIMEOUT}'"))
+    conn.execute(
+        text(
+            "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+            "WHERE datname = current_database() AND pid <> pg_backend_pid() "
+            "AND state IN ('idle in transaction', 'idle in transaction (aborted)')"
+        )
+    )
+    conn.execute(text(f"TRUNCATE {ALL_TABLES} RESTART IDENTITY CASCADE"))
+
+
 @pytest.fixture(autouse=True)
 def clean_tables(engine):
     with engine.begin() as conn:
-        conn.execute(text(f"TRUNCATE {ALL_TABLES} RESTART IDENTITY CASCADE"))
+        reset_database(conn)
     yield
 
 

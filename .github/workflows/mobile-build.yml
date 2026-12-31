@@ -9,6 +9,10 @@ on:
       - ".github/workflows/mobile-build.yml"
   workflow_dispatch:
 
+concurrency:
+  group: mobile-build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   android:
     name: android-release-apk

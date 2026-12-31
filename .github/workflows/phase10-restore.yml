@@ -4,10 +4,15 @@ on:
   push:
   pull_request:
 
+concurrency:
+  group: phase10-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   frontend-unit-build:
     name: 前端单测 + 生产构建
     runs-on: ubuntu-22.04
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -28,6 +33,7 @@ jobs:
   backend-pytest:
     name: 后端 pytest（真实 PostgreSQL）
     runs-on: ubuntu-22.04
+    timeout-minutes: 40
     services:
       postgres:
         image: postgres:14
