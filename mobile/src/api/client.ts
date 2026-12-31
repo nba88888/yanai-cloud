@@ -9,6 +9,7 @@ import * as SecureStore from "expo-secure-store";
 import {
   ApiBaseConfigError as ConfigError,
   isLoopbackUrl,
+  validateProductionApiBase,
   normalizeBase,
   validateServerBase,
   probeConnection,
@@ -94,6 +95,15 @@ export async function connectWithRetry(
   const base = apiBase();
   if (!base) {
     return { ok: false, attempts: 0, error: "安装包未内置服务器地址" };
+  }
+  if (!IS_DEV) {
+    // 正式包：地址必须是 https 公网域名，否则判定为构建配置错误，不发请求
+    try {
+      validateProductionApiBase(base);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      return { ok: false, attempts: 0, error: `服务器地址配置无效：${message}` };
+    }
   }
   return probeWithRetry(base, (url, init) => expoFetch(url, init) as unknown as Promise<{
     ok: boolean;

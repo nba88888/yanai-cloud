@@ -6,9 +6,11 @@
     "orientation": "portrait",
     "scheme": "yanai",
     "userInterfaceStyle": "dark",
+    "icon": "./assets/icon.png",
     "splash": {
-      "backgroundColor": "#0b0d12",
-      "resizeMode": "contain"
+      "image": "./assets/splash.png",
+      "backgroundColor": "#0b1220",
+      "resizeMode": "cover"
     },
     "ios": {
       "bundleIdentifier": "com.yanai.mobile",
@@ -26,15 +28,21 @@
     "android": {
       "package": "com.yanai.mobile",
       "versionCode": 1,
+      "icon": "./assets/icon.png",
       "adaptiveIcon": {
-        "backgroundColor": "#0b0d12"
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#0b1220"
       },
       "permissions": [
         "android.permission.INTERNET"
       ]
     },
-    "extra": {
-      "apiBase": "http://10.0.2.2:8000"
+    "web": {
+      "favicon": "./assets/favicon.png",
+      "name": "盐AI",
+      "shortName": "盐AI",
+      "themeColor": "#0b1220",
+      "backgroundColor": "#0b1220"
     }
   }
 }

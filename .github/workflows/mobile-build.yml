@@ -8,6 +8,11 @@ on:
       - "mobile/**"
       - ".github/workflows/mobile-build.yml"
   workflow_dispatch:
+    inputs:
+      check_api_base:
+        description: "构建验证模式：填一个仅用于验证打包链路的地址（生成物会标明不得安装），正式包请留空并用仓库变量 YANAI_API_BASE"
+        required: false
+        default: ""
 
 concurrency:
   group: mobile-build-${{ github.ref }}
@@ -18,14 +23,23 @@ jobs:
     name: android-release-apk
     runs-on: ubuntu-latest
     # 正式包必须内置 API 地址：没有配置仓库变量 YANAI_API_BASE 时不出包（跳过而不是产出半成品）
-    if: ${{ vars.YANAI_API_BASE != '' }}
+    if: ${{ vars.YANAI_API_BASE != '' || inputs.check_api_base != '' }}
     env:
-      EXPO_PUBLIC_API_BASE: ${{ vars.YANAI_API_BASE }}
+      EXPO_PUBLIC_API_BASE: ${{ vars.YANAI_API_BASE || inputs.check_api_base }}
+      BUILD_CHECK: ${{ (vars.YANAI_API_BASE == '' && inputs.check_api_base != '') && '1' || '0' }}
     defaults:
       run:
         working-directory: mobile
     steps:
       - uses: actions/checkout@v4
+
+      - name: 构建模式说明
+        run: |
+          if [ "${BUILD_CHECK}" = "1" ]; then
+            echo "::warning::当前为构建验证模式（无正式域名），产物仅用于验证打包链路，禁止安装到手机当成正式版。"
+          else
+            echo "正式构建模式，API base = ${EXPO_PUBLIC_API_BASE}"
+          fi
 
       - uses: actions/setup-node@v4
         with:
@@ -33,18 +47,39 @@ jobs:
           cache: npm
           cache-dependency-path: mobile/package-lock.json
 
-      - name: Require production API base
+      - name: Validate production API base（严格公网 HTTPS 校验）
         run: |
-          if [ -z "${EXPO_PUBLIC_API_BASE}" ]; then
-            echo "::error::未配置仓库变量 YANAI_API_BASE。正式版必须内置 API 地址，不允许产出需要用户手填网址的安装包；构建终止。"
-            exit 1
-          fi
-          case "$EXPO_PUBLIC_API_BASE" in
-            *localhost*|*127.0.0.1*|*10.0.2.2*|*0.0.0.0*)
-              echo "::error::YANAI_API_BASE 指向回环地址，正式安装包不允许，构建终止。"
-              exit 1;;
-          esac
-          echo "API base = $EXPO_PUBLIC_API_BASE"
+          python3 - "$EXPO_PUBLIC_API_BASE" "${BUILD_CHECK}" <<'PYGATE'
+          import ipaddress, sys, urllib.parse
+          raw, build_check = sys.argv[1], sys.argv[2] == "1"
+          url = (raw or "").strip().rstrip("/")
+          def fail(msg):
+              print(f"::error::{msg}")
+              raise SystemExit(1)
+          if not url:
+              fail("未配置正式 API 地址：正式包必须内置，不允许产出要用户手填网址的安装包")
+          if build_check:
+              print(f"::warning::构建验证模式，跳过公网校验：{url}")
+              raise SystemExit(0)
+          p = urllib.parse.urlparse(url)
+          if p.scheme != "https":
+              fail(f"正式 API 地址必须是 https://（当前 {url}）")
+          host = (p.hostname or "").lower()
+          if not host:
+              fail("正式 API 地址缺少主机名")
+          reserved = ("example.com", "example.net", "example.org")
+          suffixes = (".localhost", ".local", ".internal", ".test", ".example", ".invalid", ".home.arpa")
+          if host == "localhost" or host in reserved or host.endswith(suffixes):
+              fail(f"禁止使用本机或示例/保留域名：{host}")
+          try:
+              ip = ipaddress.ip_address(host)
+              if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast:
+                  fail(f"禁止使用内网/保留 IP：{host}")
+          except ValueError:
+              if "." not in host:
+                  fail(f"必须是完整域名：{host}")
+          print(f"OK: 正式 API 地址 = {url}（https + 公网域名）")
+          PYGATE
 
       - name: Install dependencies
         run: npm ci
@@ -96,7 +131,7 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: yanai-android-apk
+          name: ${{ env.BUILD_CHECK == '1' && 'BUILD-CHECK-not-for-install-android-apk' || 'yanai-android-apk' }}
           path: |
             mobile/android/app/build/outputs/apk/release/app-release.apk
             /home/runner/apk.sha256
@@ -105,11 +140,11 @@ jobs:
   ios:
     name: ios-unsigned-ipa
     runs-on: macos-latest
-    if: ${{ vars.YANAI_API_BASE != '' }}
+    if: ${{ vars.YANAI_API_BASE != '' || inputs.check_api_base != '' }}
     env:
-      EXPO_PUBLIC_API_BASE: ${{ vars.YANAI_API_BASE }}
+      EXPO_PUBLIC_API_BASE: ${{ vars.YANAI_API_BASE || inputs.check_api_base }}
+      BUILD_CHECK: ${{ (vars.YANAI_API_BASE == '' && inputs.check_api_base != '') && '1' || '0' }}
     timeout-minutes: 45
-    continue-on-error: true
     defaults:
       run:
         working-directory: mobile
@@ -314,7 +349,7 @@ jobs:
       - name: Upload IPA
         uses: actions/upload-artifact@v4
         with:
-          name: yanai-ios-unsigned-ipa
+          name: ${{ env.BUILD_CHECK == '1' && 'BUILD-CHECK-not-for-install-ios-ipa' || 'yanai-ios-unsigned-ipa' }}
           path: |
             mobile/ios/yanai-unsigned.ipa
             mobile/ios/ipa.sha256

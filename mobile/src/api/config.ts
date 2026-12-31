@@ -36,9 +36,73 @@ export function hostOf(url: string): string {
   return hostPort.split(":")[0] ?? "";
 }
 
+/** 保留/示例/内网域名后缀：正式包一律禁止。 */
+const RESERVED_HOST_SUFFIXES = [
+  ".localhost",
+  ".local",
+  ".internal",
+  ".test",
+  ".example",
+  ".invalid",
+  ".home.arpa",
+];
+
+const RESERVED_HOSTS = new Set(["example.com", "example.net", "example.org", "localhost"]);
+
+function isIpv4(host: string): boolean {
+  return /^\d{1,3}(\.\d{1,3}){3}$/.test(host);
+}
+
+/** 内网/保留地址：10/8、172.16/12、192.168/16、169.254/16、100.64/10、127/8、0/8、组播与保留段。 */
+export function isPrivateIpv4(host: string): boolean {
+  if (!isIpv4(host)) return false;
+  const parts = host.split(".").map((p) => Number(p));
+  if (parts.some((n) => Number.isNaN(n) || n < 0 || n > 255)) return true;
+  const [a, b] = parts as [number, number, number, number];
+  if (a === 10 || a === 127 || a === 0) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 169 && b === 254) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true;
+  if (a >= 224) return true;
+  return false;
+}
+
 export function isLoopbackUrl(url: string): boolean {
   const host = hostOf(url).toLowerCase();
-  return host === "" || LOOPBACK_HOSTS.has(host) || host.endsWith(".localhost");
+  return (
+    host === "" ||
+    LOOPBACK_HOSTS.has(host) ||
+    host.endsWith(".localhost") ||
+    host === "::1" ||
+    isPrivateIpv4(host)
+  );
+}
+
+/** 是否为示例/保留域名（example.com、*.test、*.invalid 等），正式包必须拒绝。 */
+export function isReservedDomain(url: string): boolean {
+  const host = hostOf(url).toLowerCase();
+  if (RESERVED_HOSTS.has(host)) return true;
+  return RESERVED_HOST_SUFFIXES.some((suffix) => host.endsWith(suffix));
+}
+
+/**
+ * 正式 API 地址校验（唯一口径，CI 与运行时共用同一套规则）：
+ * 必须 https、必须有主机名、不能是回环/内网地址、不能是示例或保留域名。
+ * 返回规范化地址；不合法抛 ApiBaseConfigError，消息为简体中文。
+ */
+export function validateProductionApiBase(raw: string): string {
+  const base = normalizeBase(raw ?? "");
+  if (!base) throw new ApiBaseConfigError("未配置正式 API 地址");
+  if (!/^https:\/\//i.test(base)) throw new ApiBaseConfigError("正式 API 地址必须是 https:// 开头");
+  const host = hostOf(base).toLowerCase();
+  if (!host) throw new ApiBaseConfigError("正式 API 地址缺少主机名");
+  if (host === "::1" || isPrivateIpv4(host) || LOOPBACK_HOSTS.has(host) || host.endsWith(".localhost")) {
+    throw new ApiBaseConfigError("正式 API 地址不能是本机或内网地址");
+  }
+  if (isReservedDomain(base)) throw new ApiBaseConfigError("正式 API 地址不能使用示例/保留域名");
+  if (!host.includes(".") && !isIpv4(host)) throw new ApiBaseConfigError("正式 API 地址必须是完整域名");
+  return base;
 }
 
 export function normalizeBase(raw: string): string {
@@ -104,11 +168,8 @@ export class ApiBaseConfigError extends Error {
 /** release 安装包禁止使用 loopback 地址。 */
 export function assertProductionReady(info: ApiBaseInfo, isDev: boolean): void {
   if (isDev) return;
-  if (info.isLoopback) {
-    throw new ApiBaseConfigError(
-      "release 构建缺少正式 API 地址：请在构建时注入 EXPO_PUBLIC_API_BASE，例如 https://api.example.com。",
-    );
-  }
+  // release 一律走严格口径：https、公网域名、非示例域名
+  validateProductionApiBase(info.baseUrl);
 }
 
 /** 带重试的连接探测参数。默认 3 次，退避 0.8s / 1.6s。 */
@@ -183,6 +244,7 @@ export function validateServerBase(raw: string): string {
   const base = normalizeBase(raw);
   if (!base) throw new ApiBaseConfigError("服务器地址不能为空");
   if (!/^https?:\/\//i.test(base)) throw new ApiBaseConfigError("地址需以 http:// 或 https:// 开头");
-  if (isLoopbackUrl(base)) throw new ApiBaseConfigError("不能使用 localhost / 127.0.0.1 等回环地址");
+  if (isLoopbackUrl(base)) throw new ApiBaseConfigError("不能使用 localhost、127.0.0.1 或内网地址");
+  if (isReservedDomain(base)) throw new ApiBaseConfigError("不能使用示例/保留域名（如 example.com、*.test）");
   return base;
 }

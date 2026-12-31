@@ -40,10 +40,16 @@ describe("isLoopbackUrl / hostOf", () => {
     expect(isLoopbackUrl("https://app.localhost")).toBe(true);
   });
 
-  it("局域网与公网不算回环", () => {
-    expect(isLoopbackUrl("http://192.168.1.20:8000")).toBe(false);
-    expect(isLoopbackUrl("https://api.yanai.example.com")).toBe(false);
-    expect(hostOf("https://api.yanai.example.com:443/v1")).toBe("api.yanai.example.com");
+  it("内网段也算不可达（正式包同样拒绝）", () => {
+    // 192.168/172.16/10 段手机连不上公网，按"不可用地址"处理
+    expect(isLoopbackUrl("http://192.168.1.20:8000")).toBe(true);
+    expect(isLoopbackUrl("http://172.20.0.5:8000")).toBe(true);
+    expect(isLoopbackUrl("http://10.1.2.3:8000")).toBe(true);
+  });
+
+  it("公网域名不算回环", () => {
+    expect(isLoopbackUrl("https://api.yanai-cloud.cn")).toBe(false);
+    expect(hostOf("https://api.yanai-cloud.cn:443/v1")).toBe("api.yanai-cloud.cn");
   });
 });
 
