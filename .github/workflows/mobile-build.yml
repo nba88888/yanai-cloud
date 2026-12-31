@@ -289,12 +289,12 @@ jobs:
           if [ -n "${EXPO_PUBLIC_API_BASE:-}" ]; then
             HOST=$(python3 -c "import os,urllib.parse;print(urllib.parse.urlparse(os.environ['EXPO_PUBLIC_API_BASE']).hostname)")
           fi
-          rm -rf /tmp/ipacheck && mkdir -p /tmp/ipacheck
-          unzip -q -o build/Build/Products/Release-iphoneos/*.app/main.jsbundle -d /tmp/ipacheck
+          BUNDLE=$(ls build/Build/Products/Release-iphoneos/*.app/main.jsbundle | head -n 1)
+          echo "bundle=$BUNDLE"
           if [ -n "${HOST}" ]; then
-            grep -aq "$HOST" /tmp/ipacheck/main.jsbundle && echo "OK: bundle 内含正式域名 $HOST"
+            grep -aq "$HOST" "$BUNDLE" && echo "OK: bundle 内含正式域名 $HOST"
           else
-            grep -aq "配置盐AI 服务器" /tmp/ipacheck/main.jsbundle && echo "OK: bundle 内含服务器配置页，未内置默认地址"
+            grep -aq "配置盐AI 服务器" "$BUNDLE" && echo "OK: bundle 内含服务器配置页，未内置默认地址"
           fi
 
       - name: Package unsigned ipa
