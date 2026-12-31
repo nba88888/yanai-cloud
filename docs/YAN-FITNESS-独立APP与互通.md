@@ -74,6 +74,8 @@ YAN FITNESS 是独立应用（独立 Expo 工程 `yanfitness/`、独立包名 `c
 6. **独立运行与子路径**：`yanfitness/src/utils/url.ts` 统一地址处理，正式包强制 https 且禁回环，
    支持把服务挂到 `/yanai` 子路径（`joinUrl("https://host/yanai", "/api/v1/...")`）；
    Jest 里有一条用例扫描源码，确保不跨工程引用盐AI 前端。
+   具体到本仓库的部署形态：盐AI 挂在 `xiaobei.wang` 的 `/yanai/` 下（页面 `/yanai/`、API `/yanai/backend/`），
+   因此 YAN FITNESS 正式包的内置基地址应为 `https://<域名>/yanai/backend`，客户端会把 `/api/v1/...` 直接拼在后面。
 
 接口补充：`GET /capabilities`、`GET /sessions/active`、`POST /sessions/{id}/finish`、`POST /sessions/{id}/skip`、
 `POST /nutrition/recognize`、`POST /vision/pose-analysis`、`POST /health/import`、`GET/DELETE /health/samples`。

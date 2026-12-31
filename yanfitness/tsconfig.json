@@ -4,8 +4,7 @@
     "strict": true,
     "jsx": "react-native",
     "types": [
-      "jest",
-      "node"
+      "jest"
     ]
   },
   "include": [
@@ -13,6 +12,9 @@
     "index.js",
     "src/**/*.ts",
     "src/**/*.tsx",
+    "__tests__/**/*.ts"
+  ],
+  "exclude": [
     "__tests__/**/*.ts"
   ]
 }
