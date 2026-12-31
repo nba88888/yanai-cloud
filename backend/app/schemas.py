@@ -33,6 +33,8 @@ class AuthResult(BaseModel):
     csrf_token: str
     expires_in: int
     session_id: int
+    # 原生客户端（iOS/Android/桌面）保存到安全存储后走 Authorization: Bearer；Web 仍用 HttpOnly Cookie
+    access_token: str
 
 
 class SessionOut(BaseModel):

@@ -42,6 +42,7 @@ def _issue(response: Response, db, user: User, raw_refresh: str, session_id: int
         csrf_token=csrf,
         expires_in=settings.access_token_expire_minutes * 60,
         session_id=session_id,
+        access_token=access,
     )
 
 

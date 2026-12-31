@@ -1,0 +1,26 @@
+{
+  "expo": {
+    "name": "盐AI",
+    "slug": "yanai",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "scheme": "yanai",
+    "userInterfaceStyle": "dark",
+    "splash": { "backgroundColor": "#0b0d12", "resizeMode": "contain" },
+    "ios": {
+      "bundleIdentifier": "com.yanai.mobile",
+      "buildNumber": "1",
+      "supportsTablet": true,
+      "infoPlist": { "NSAppTransportSecurity": { "NSAllowsArbitraryLoads": true } }
+    },
+    "android": {
+      "package": "com.yanai.mobile",
+      "versionCode": 1,
+      "adaptiveIcon": { "backgroundColor": "#0b0d12" },
+      "permissions": ["android.permission.INTERNET"]
+    },
+    "extra": {
+      "apiBase": "http://10.0.2.2:8000"
+    }
+  }
+}

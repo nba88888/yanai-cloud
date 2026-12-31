@@ -16,8 +16,17 @@ def _unauthorized(detail: str) -> HTTPException:
     return HTTPException(status.HTTP_401_UNAUTHORIZED, detail)
 
 
+def _bearer_token(request: Request) -> str | None:
+    """原生客户端（iOS/Android/桌面）用 Authorization: Bearer <access_token> 认证。"""
+    header = request.headers.get("authorization") or ""
+    scheme, _, value = header.partition(" ")
+    if scheme.lower() != "bearer" or not value.strip():
+        return None
+    return value.strip()
+
+
 def get_current_session(db: DbSession, request: Request) -> tuple[User, UserSession]:
-    token = request.cookies.get(ACCESS_COOKIE)
+    token = request.cookies.get(ACCESS_COOKIE) or _bearer_token(request)
     if not token:
         raise _unauthorized("未登录或登录已过期")
     payload = decode_access_token(token)
