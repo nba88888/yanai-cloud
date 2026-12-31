@@ -165,6 +165,31 @@ jobs:
               sys.exit("fmt 未使用 c++17，编译参数未生效")
           PYEOF
 
+      - name: Patch fmt headers (consteval -> constexpr)
+        working-directory: mobile/ios
+        run: |
+          python3 - <<'PYEOF'
+          import glob, re, sys
+          changed = []
+          for path in glob.glob("Pods/fmt/include/fmt/*.h"):
+              src = open(path).read()
+              out = src
+              out = re.sub(r'(#\s*define\s+FMT_CONSTEVAL\s+)consteval', r'\1constexpr', out)
+              out = re.sub(r'(#\s*define\s+FMT_USE_CONSTEVAL\s+)1', r'\g<1>0', out)
+              if out != src:
+                  open(path, "w").write(out)
+                  changed.append(path)
+          print("已修改头部:", changed)
+          if not changed:
+              sys.exit("未找到 FMT_CONSTEVAL 定义，补丁无效")
+          grep = []
+          for path in changed:
+              for i, line in enumerate(open(path), 1):
+                  if "FMT_CONSTEVAL" in line and "define" in line and "USE_" not in line:
+                      grep.append(f"{path}:{i}:{line.strip()}")
+          print("实际定义:", *grep, sep="\n")
+          PYEOF
+
       - name: Build unsigned app
         working-directory: mobile/ios
         run: |
