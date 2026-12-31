@@ -212,7 +212,9 @@ jobs:
         run: |
           python3 - <<'PYEOF'
           import re, sys
+          import os
           path = "Pods/fmt/include/fmt/base.h"
+          os.chmod(path, 0o644)
           src = open(path).read()
           hits = len(re.findall(r"FMT_USE_CONSTEVAL", src))
           print("base.h 中 FMT_USE_CONSTEVAL 出现次数:", hits)
