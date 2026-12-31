@@ -105,7 +105,7 @@ def main() -> None:
         save(with_background(mark, s, 0.72).convert("RGB"), EXPORT / "ios" / f"AppIcon-{s}.png")
 
     print("导出 Android（前景透明 + 背景色）")
-    save(transparent_foreground(mark, 1024, 0.52), EXPORT / "android" / "ic_launcher_foreground-1024.png")
+    save(transparent_foreground(mark, 1024, 0.72), EXPORT / "android" / "ic_launcher_foreground-1024.png")
     save(with_background(mark, 512, 0.66), EXPORT / "android" / "ic_launcher-512.png")
     save(with_background(mark, 512, 0.66, rounded=True), EXPORT / "android" / "ic_launcher_round-512.png")
 
@@ -139,7 +139,7 @@ def main() -> None:
     print("写入 mobile/assets（Expo 引用）")
     # iOS 图标要求不带 alpha 通道，否则上传/安装会被拒
     save(with_background(mark, 1024, 0.72).convert("RGB"), ASSETS / "icon.png")
-    save(transparent_foreground(mark, 1024, 0.52), ASSETS / "adaptive-icon.png")
+    save(transparent_foreground(mark, 1024, 0.72), ASSETS / "adaptive-icon.png")
     save(with_background(mark, 512, 0.72).convert("RGB"), ASSETS / "icon-mark.png")
     save(with_background(mark, 48, 0.78), ASSETS / "favicon.png")
     save(splash(mark, 1284, 2778), ASSETS / "splash.png")
