@@ -211,22 +211,29 @@ jobs:
         working-directory: mobile/ios
         run: |
           python3 - <<'PYEOF'
-          import sys
+          import re, sys
           path = "Pods/fmt/include/fmt/base.h"
           src = open(path).read()
-          marker = "#if FMT_USE_CONSTEVAL\n#  define FMT_CONSTEVAL consteval"
-          if marker not in src:
-              sys.exit("未找到 FMT_USE_CONSTEVAL 分支，fmt 版本不符")
-          patched = src.replace(
-              marker,
-              "#undef FMT_USE_CONSTEVAL\n#define FMT_USE_CONSTEVAL 0\n" + marker,
-              1,
+          hits = len(re.findall(r"FMT_USE_CONSTEVAL", src))
+          print("base.h 中 FMT_USE_CONSTEVAL 出现次数:", hits)
+          out, n1 = re.subn(
+              r"(#if FMT_USE_CONSTEVAL\s*\n\s*#\s*define FMT_CONSTEVAL\s+consteval)",
+              r"#undef FMT_USE_CONSTEVAL\n#define FMT_USE_CONSTEVAL 0\n\1",
+              src,
+              count=1,
           )
-          open(path, "w").write(patched)
+          n2 = 0
+          if out is src or n1 == 0:
+              out, n2 = re.subn(r"#\s*define FMT_USE_CONSTEVAL 1", "#define FMT_USE_CONSTEVAL 0", src)
+          changed = out != src
+          print("定向插入次数:", n1, "强制置 0 次数:", n2)
+          if not changed:
+              sys.exit("两种补丁都未命中，需人工核对 fmt 源码版本")
+          open(path, "w").write(out)
           for i, line in enumerate(open(path), 1):
-              if "FMT_USE_CONSTEVAL" in line and 130 <= i <= 150:
+              if "FMT_USE_CONSTEVAL" in line:
                   print(f"{i}: {line.rstrip()}")
-          print("base.h 已禁止 consteval")
+          print("base.h 补丁完成")
           PYEOF
 
       - name: Build unsigned app
