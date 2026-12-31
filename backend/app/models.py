@@ -126,6 +126,9 @@ class DeviceTransferRequest(Base):
     session_id: Mapped[int | None] = mapped_column(
         ForeignKey("user_sessions.id", ondelete="SET NULL"), nullable=True
     )
+    # 安全计数：认领错误次数（超过上限直接锁定该口令，防暴力猜测）、批准尝试次数
+    claim_attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default=sa_text("0"))
+    approve_attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default=sa_text("0"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

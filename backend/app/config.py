@@ -36,6 +36,12 @@ class Settings(BaseSettings):
     smtp_starttls: bool = True
     magic_link_base_url: str = "https://app.yanai.local/auth/link"
     # 创始人一次性初始化口令：只能从环境变量提供，代码里不留默认值；未配置则接口返回 503
+    # 设备迁移的安全阈值（与登录节流分开计数，互不影响）
+    transfer_claim_max_attempts: int = 5          # 单个口令允许的错误认领次数
+    transfer_claim_ip_max_failures: int = 10      # 同一 IP 在窗口内允许的错误认领次数
+    transfer_preview_ip_max_failures: int = 20    # 同一 IP 的口令探测次数（防枚举）
+    transfer_throttle_window_minutes: int = 10
+    transfer_throttle_lock_minutes: int = 10
     founder_init_token: str = Field(default="", validation_alias=AliasChoices("YANAI_FOUNDER_INIT_TOKEN", "FOUNDER_INIT_TOKEN"))
     login_max_failures: int = 5
     login_lock_minutes: int = 5

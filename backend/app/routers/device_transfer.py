@@ -14,7 +14,13 @@ from app.auth_cookies import set_auth_cookies
 from app.config import settings
 from app.db import get_db
 from app.deps import get_current_user
-from app.device_transfer import approve_transfer, claim_transfer, preview_transfer, request_transfer
+from app.device_transfer import (
+    approve_transfer,
+    cancel_transfer,
+    claim_transfer,
+    preview_transfer,
+    request_transfer,
+)
 from app.models import User
 from app.schemas import AuthResult, UserOut
 from app.security import create_access_token, new_csrf_token
@@ -37,8 +43,14 @@ def create_request(payload: RequestIn, request: Request, db: Session = Depends(g
 
 
 @router.get("/{code}")
-def preview(code: str, db: Session = Depends(get_db)) -> dict:
-    return preview_transfer(db, code)
+def preview(
+    code: str,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    # 预览也要求登录：未登录的人不能拿接口去枚举口令
+    return preview_transfer(db, request, code)
 
 
 @router.post("/{code}/approve")
@@ -49,6 +61,16 @@ def approve(
     db: Session = Depends(get_db),
 ) -> dict:
     return approve_transfer(db, request, code, user)
+
+
+@router.post("/{code}/cancel")
+def cancel(
+    code: str,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    return cancel_transfer(db, request, code, user)
 
 
 @router.post("/{code}/claim", response_model=AuthResult)

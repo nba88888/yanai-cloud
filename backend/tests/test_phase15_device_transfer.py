@@ -63,7 +63,7 @@ def test_new_device_gets_same_identity_and_sees_old_chat(client_factory):
     )
     assert early.status_code == 409, early.text
 
-    preview = old.get(f"/api/v1/auth/device-transfer/{data['code']}")
+    preview = old.get(f"/api/v1/auth/device-transfer/{data['code']}", headers=_h(old_auth))
     assert preview.status_code == 200, preview.text
     assert preview.json()["device_name"] == "创始人的新 iPhone"
 
