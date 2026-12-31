@@ -92,3 +92,65 @@ export type Overview = {
   billing_enabled: boolean;
   message: string;
 };
+
+export type SessionSet = {
+  id: number;
+  exercise_slug: string;
+  exercise_name: string;
+  set_no: number;
+  weight_kg: number | null;
+  reps: number | null;
+  rpe: number | null;
+};
+
+export type SessionDetail = {
+  id: number;
+  title: string;
+  performed_at: string;
+  duration_min: number | null;
+  rpe: number | null;
+  status: string;
+  notes: string | null;
+  sets: SessionSet[];
+  volume_kg?: number;
+};
+
+export type CapabilityReport = {
+  ai_food_vision: { available: boolean; provider: string | null; note: string };
+  pose_analysis: { available: boolean; note: string };
+  apple_health: { available: boolean; mode: string; note: string };
+};
+
+export type RecognizeItem = {
+  name: string;
+  matched_name: string | null;
+  slug: string | null;
+  grams: number | null;
+  confidence: number | null;
+  in_library: boolean;
+};
+
+export type RecognizeResult = {
+  image_name: string;
+  items: RecognizeItem[];
+  requires_confirmation: boolean;
+  note: string;
+};
+
+export type HealthImportResult = {
+  source: string;
+  filename: string;
+  imported: number;
+  skipped_duplicated: number;
+  by_type: Record<string, number>;
+  measurements_created: number;
+  note: string;
+};
+
+export type HealthSample = {
+  sample_type: string;
+  start_at: string;
+  value: number;
+  unit: string;
+  source: string;
+};

@@ -92,6 +92,7 @@ def daily_nutrition_target(
                 "tdee": round(total),
                 "goal": goal,
                 "activity_level": activity_level,
+                "weight_kg": round(weight_kg, 1),
                 "training_minutes": 0,
                 "training_bonus_kcal": 0,
                 "explain": f"基础代谢约 {round(bmr)} 千卡，日常总消耗约 {round(total)} 千卡，按{GOAL_LABELS.get(goal, '维持')}目标设定。",
@@ -108,6 +109,7 @@ def daily_nutrition_target(
             "tdee": round(total),
             "goal": goal,
             "activity_level": activity_level,
+            "weight_kg": round(weight_kg, 1),
             "training_minutes": training_minutes,
             "training_bonus_kcal": bonus["extra_kcal"],
             "explain": (

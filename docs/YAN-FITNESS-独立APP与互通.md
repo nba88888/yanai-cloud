@@ -52,3 +52,28 @@ YAN FITNESS 是独立应用（独立 Expo 工程 `yanfitness/`、独立包名 `c
 - 食物"自动识别"（当前是拍照留档 + 从内置食物库勾选确认份量后计算，不做假识别）；
 - 接入 Apple 健康/HealthKit 与 Google Fit（未做，需要原生模块与用户授权流程）；
 - 正式 HTTPS 域名未提供，故无"内置正式地址"的可安装正式包。
+
+## 第二轮修订（当前体重口径、训练收尾、真实识别与健康导入）
+
+1. **当前体重不再用目标体重冒充**：`latest_weight()` 只取真实测量记录，缺失时 `/nutrition/target` 返回 400
+   并提示"目标体重不能代替当前体重"；目标依据 `basis.weight_kg` 可核对。饮食记录本身不再因缺体重被阻断，
+   `GET /nutrition` 会返回 `target: null` 与 `target_hint`。
+2. **训练完整流程**：`POST /sessions` 只创建 `in_progress` 记录（不预写时长，避免还没练就算消耗）；
+   `POST /sessions/{id}/sets` 逐组记录；`POST /sessions/{id}/finish` 写入真实时长（1-600 分钟）与 RPE 1-10，
+   完成后按训练量重算当天营养目标；`POST /sessions/{id}/skip` 取消且不计入；`GET /sessions/active` 恢复进行中的训练。
+   重复结束返回 409。
+3. **AI 食物识别（真实调用，默认关闭）**：`POST /nutrition/recognize`（multipart 图片，≤8MB，JPEG/PNG/WebP）
+   走 OpenAI 兼容视觉接口（默认 `glm-4v-flash`，仅当部署者配置 `YANFITNESS_VISION_API_KEY` 才启用）。
+   返回候选食物并映射到内置食物库（`slug`/`in_library`），一律 `requires_confirmation=true`，不自动记账；
+   未配置时返回 503 并如实说明，绝不用手动挑选冒充识别。`GET /capabilities` 公开能力状态。
+4. **姿态识别仍然是未实现**：`POST /vision/pose-analysis` 明确返回 501 与原因（缺端上姿态模型），
+   APP 里按钮叫"查询姿态分析能力"，会原样显示服务端答复，不做假分析。
+5. **Apple 健康同步（官方导出文件路线）**：`POST /health/import` 支持 Apple 健康 App 导出的 `export.zip` 或 `export.xml`，
+   只解析体重、体脂、步数、活动能量、运动时长；按 `external_id` 去重，体重写入测量记录并触发目标重算；
+   `GET/DELETE /health/samples` 可查看与删除导入样本。样本表 `fitness_health_samples`（迁移 `c3d8e5f71a02`）。
+6. **独立运行与子路径**：`yanfitness/src/utils/url.ts` 统一地址处理，正式包强制 https 且禁回环，
+   支持把服务挂到 `/yanai` 子路径（`joinUrl("https://host/yanai", "/api/v1/...")`）；
+   Jest 里有一条用例扫描源码，确保不跨工程引用盐AI 前端。
+
+接口补充：`GET /capabilities`、`GET /sessions/active`、`POST /sessions/{id}/finish`、`POST /sessions/{id}/skip`、
+`POST /nutrition/recognize`、`POST /vision/pose-analysis`、`POST /health/import`、`GET/DELETE /health/samples`。

@@ -3,7 +3,16 @@
   "compilerOptions": {
     "strict": true,
     "jsx": "react-native",
-    "types": ["jest"]
+    "types": [
+      "jest",
+      "node"
+    ]
   },
-  "include": ["App.tsx", "index.js", "src/**/*.ts", "src/**/*.tsx", "__tests__/**/*.ts"]
+  "include": [
+    "App.tsx",
+    "index.js",
+    "src/**/*.ts",
+    "src/**/*.tsx",
+    "__tests__/**/*.ts"
+  ]
 }

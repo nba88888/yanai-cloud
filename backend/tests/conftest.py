@@ -27,7 +27,8 @@ ALL_TABLES = (
     "device_pair_codes, device_agents, device_tasks, sources, evidence, answer_claims, "
     "email_login_codes, email_magic_links, device_transfer_requests, "
     "fitness_profiles, fitness_measurements, fitness_plans, fitness_sessions, "
-    "fitness_set_logs, fitness_meals, fitness_nutrition_targets, fitness_share_tokens"
+    "fitness_set_logs, fitness_meals, fitness_nutrition_targets, fitness_share_tokens, "
+    "fitness_health_samples"
 )
 
 

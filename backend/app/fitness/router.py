@@ -5,13 +5,13 @@ from __future__ import annotations
 from datetime import date
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, File, Query, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.deps import get_current_user
-from app.fitness import service
+from app.fitness import service, vision
 from app.models import User
 
 router = APIRouter(prefix="/api/v1/fitness", tags=["fitness"])
@@ -50,6 +50,12 @@ class SessionIn(BaseModel):
     day_index: int | None = None
     title: str | None = Field(default=None, max_length=64)
     duration_min: int | None = Field(default=None, ge=5, le=300)
+    rpe: int | None = Field(default=None, ge=1, le=10)
+    notes: str | None = Field(default=None, max_length=300)
+
+
+class FinishIn(BaseModel):
+    duration_min: int = Field(ge=1, le=600)
     rpe: int | None = Field(default=None, ge=1, le=10)
     notes: str | None = Field(default=None, max_length=300)
 
@@ -222,7 +228,13 @@ def create_session(
     payload: SessionIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)
 ) -> dict:
     row = service.start_session(db, user.id, payload.model_dump(exclude_unset=True))
-    return {"id": row.id, "title": row.title, "performed_at": row.performed_at, "message": "训练已开始记录，练完记得补上时长与强度。"}
+    return {
+        "id": row.id,
+        "title": row.title,
+        "status": row.status,
+        "performed_at": row.performed_at,
+        "message": "训练已开始记录，练完记得补上时长与强度。",
+    }
 
 
 @router.get("/sessions")
@@ -243,11 +255,45 @@ def sessions(user: User = Depends(get_current_user), db: Session = Depends(get_d
     }
 
 
+@router.get("/sessions/active")
+def active_session(user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> dict:
+    row = service.active_session(db, user.id)
+    if row is None:
+        return {"active": None}
+    detail = service.session_detail(db, user.id, row.id)
+    return {"active": detail}
+
+
 @router.get("/sessions/{session_id}")
 def session_detail(
     session_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)
 ) -> dict:
     return service.session_detail(db, user.id, session_id)
+
+
+@router.post("/sessions/{session_id}/finish")
+def finish_session(
+    session_id: int,
+    payload: FinishIn,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    row = service.finish_session(db, user.id, session_id, payload.model_dump())
+    return {
+        "id": row.id,
+        "status": row.status,
+        "duration_min": row.duration_min,
+        "rpe": row.rpe,
+        "message": "训练已结束，今天的营养目标已按实际训练量重算。",
+    }
+
+
+@router.post("/sessions/{session_id}/skip")
+def skip_session(
+    session_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)
+) -> dict:
+    row = service.skip_session(db, user.id, session_id)
+    return {"id": row.id, "status": row.status}
 
 
 @router.post("/sessions/{session_id}/sets", status_code=201)
@@ -356,3 +402,61 @@ def revoke_share_token(
 def interop_summary(token: str = Query(min_length=16, max_length=200), db: Session = Depends(get_db)) -> dict:
     """给 YAN AI 主平台（或用户授权的其他系统）的只读汇总接口。"""
     return service.interop_summary(db, token)
+
+
+@router.get("/capabilities")
+def capabilities(user: User = Depends(get_current_user)) -> dict:
+    """如实报告当前能力：哪些真做了、哪些还没接入。"""
+    return vision.capabilities()
+
+
+@router.post("/nutrition/recognize")
+async def recognize_meal(
+    file: UploadFile = File(...), user: User = Depends(get_current_user)
+) -> dict:
+    """AI 食物图片识别：真实调用已配置的视觉模型，只返回候选，需用户确认份量后才记账。"""
+    content = await file.read()
+    result = vision.analyze_food_image(content, (file.content_type or "").lower())
+    return {"image_name": (file.filename or "")[:120], **result}
+
+
+@router.post("/vision/pose-analysis")
+def pose_analysis(user: User = Depends(get_current_user)) -> dict:
+    """姿态识别尚未接入模型，这里明确返回未实现，不做假识别演示。"""
+    return vision.pose_analysis()
+
+
+@router.post("/health/import", status_code=201)
+async def health_import(
+    file: UploadFile = File(...),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    content = await file.read()
+    return service.import_apple_health(db, user.id, content, file.filename or "")
+
+
+@router.get("/health/samples")
+def health_samples(
+    limit: int = Query(default=200, ge=1, le=500),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    rows = service.list_health_samples(db, user.id, limit)
+    return {
+        "items": [
+            {
+                "sample_type": r.sample_type,
+                "start_at": r.start_at,
+                "value": r.value,
+                "unit": r.unit,
+                "source": r.source,
+            }
+            for r in rows
+        ]
+    }
+
+
+@router.delete("/health/samples")
+def health_delete(user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> dict:
+    return {"deleted": service.delete_health_samples(db, user.id)}

@@ -144,8 +144,15 @@ def test_target_rebuilds_when_training_logged(client_factory):
     _weight(c, auth, 82)
     before = c.get("/api/v1/fitness/nutrition/target", headers=_h(auth)).json()
 
-    sess = c.post("/api/v1/fitness/sessions", json={"title": "腿与核心", "duration_min": 70, "rpe": 8}, headers=_h(auth))
+    sess = c.post("/api/v1/fitness/sessions", json={"title": "腿与核心"}, headers=_h(auth))
     assert sess.status_code == 201, sess.text
+    # 开始训练不再自带时长，必须在结束时录入真实时长后才会重算目标
+    fin = c.post(
+        f"/api/v1/fitness/sessions/{sess.json()['id']}/finish",
+        json={"duration_min": 70, "rpe": 8},
+        headers=_h(auth),
+    )
+    assert fin.status_code == 200, fin.text
     after = c.get("/api/v1/fitness/nutrition/target", headers=_h(auth)).json()
     assert after["kcal"] > before["kcal"]
     assert after["basis"]["training_minutes"] == 70
@@ -177,7 +184,7 @@ def test_set_logging_returns_progression_and_blocks_other_users(client_factory):
     auth = _guest(c)
     _profile(c, auth)
     _weight(c, auth, 80)
-    sess = c.post("/api/v1/fitness/sessions", json={"title": "上肢推", "duration_min": 50}, headers=_h(auth)).json()
+    sess = c.post("/api/v1/fitness/sessions", json={"title": "上肢推"}, headers=_h(auth)).json()
     first = c.post(
         f"/api/v1/fitness/sessions/{sess['id']}/sets",
         json={"exercise_slug": "bench-press", "weight_kg": 60, "reps": 10},
@@ -279,7 +286,8 @@ def test_overview_and_weekly_summary(client_factory):
     auth = _guest(c)
     _profile(c, auth)
     _weight(c, auth, 80)
-    c.post("/api/v1/fitness/sessions", json={"title": "全身", "duration_min": 45, "rpe": 7}, headers=_h(auth))
+    full = c.post("/api/v1/fitness/sessions", json={"title": "全身"}, headers=_h(auth)).json()
+    c.post(f"/api/v1/fitness/sessions/{full['id']}/finish", json={"duration_min": 45, "rpe": 7}, headers=_h(auth))
     overview = c.get("/api/v1/fitness/overview", headers=_h(auth)).json()
     assert overview["billing_enabled"] is False
     assert overview["latest_weight_kg"] == 80.0

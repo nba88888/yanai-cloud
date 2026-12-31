@@ -43,6 +43,13 @@ class Settings(BaseSettings):
     transfer_throttle_window_minutes: int = 10
     transfer_throttle_lock_minutes: int = 10
     founder_init_token: str = Field(default="", validation_alias=AliasChoices("YANAI_FOUNDER_INIT_TOKEN", "FOUNDER_INIT_TOKEN"))
+    # YAN FITNESS 视觉能力：默认关闭。只有用户/管理员自行配置了免费视觉模型才启用，
+    # 不内置任何付费密钥，也不会在未配置时偷偷调用任何外部服务。
+    fitness_vision_api_key: str = Field(default="", validation_alias=AliasChoices("YANFITNESS_VISION_API_KEY", "FITNESS_VISION_API_KEY"))
+    fitness_vision_base_url: str = "https://open.bigmodel.cn/api/paas/v4"
+    fitness_vision_model: str = "glm-4v-flash"
+    fitness_vision_timeout_seconds: int = 30
+    fitness_health_import_max_mb: int = 60
     login_max_failures: int = 5
     login_lock_minutes: int = 5
     cookie_secure: bool | None = None  # 默认按 environment 自动判断

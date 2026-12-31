@@ -202,3 +202,23 @@ class FitnessShareToken(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class FitnessHealthSample(Base):
+    """外部健康数据（Apple 健康等）导入的原始样本：按 external_id 去重，只做只读汇总用途。"""
+
+    __tablename__ = "fitness_health_samples"
+    __table_args__ = (
+        Index("ux_fitness_health_sample_ext", "user_id", "external_id", unique=True),
+        Index("ix_fitness_health_sample_user_time", "user_id", "start_at"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    source: Mapped[str] = mapped_column(String(24), nullable=False, default="apple_health")
+    sample_type: Mapped[str] = mapped_column(String(48), nullable=False)
+    start_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    value: Mapped[float] = mapped_column(Float, nullable=False)
+    unit: Mapped[str] = mapped_column(String(16), nullable=False)
+    external_id: Mapped[str] = mapped_column(String(80), nullable=False)
+    imported_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)

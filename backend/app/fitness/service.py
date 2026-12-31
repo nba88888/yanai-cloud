@@ -16,6 +16,7 @@ from app.fitness import engine
 from app.fitness.library import FOODS
 from app.fitness.models import (
     FitnessExercise,
+    FitnessHealthSample,
     FitnessMeasurement,
     FitnessMeal,
     FitnessNutritionTarget,
@@ -106,7 +107,12 @@ def list_measurements(db: Session, user_id: int, limit: int = 90) -> list[Fitnes
     )
 
 
-def latest_weight(db: Session, user_id: int, profile: FitnessProfile | None) -> float | None:
+def latest_weight(db: Session, user_id: int, profile: FitnessProfile | None = None) -> float | None:
+    """当前体重只取真实测量记录。
+
+    目标体重（`target_weight_kg`）是"想达到多少"，不是"现在多少"，绝不能拿来算基础代谢与营养目标，
+    否则用户会在没称体重的情况下拿到一份按目标体重算出来的错误热量。
+    """
     row = db.scalars(
         select(FitnessMeasurement)
         .where(FitnessMeasurement.user_id == user_id, FitnessMeasurement.weight_kg.is_not(None))
@@ -115,9 +121,16 @@ def latest_weight(db: Session, user_id: int, profile: FitnessProfile | None) -> 
     ).first()
     if row is not None:
         return float(row.weight_kg)
-    if profile is not None and profile.target_weight_kg is not None:
-        return float(profile.target_weight_kg)
     return None
+
+
+def latest_measurement(db: Session, user_id: int) -> FitnessMeasurement | None:
+    return db.scalars(
+        select(FitnessMeasurement)
+        .where(FitnessMeasurement.user_id == user_id, FitnessMeasurement.weight_kg.is_not(None))
+        .order_by(FitnessMeasurement.measured_at.desc(), FitnessMeasurement.id.desc())
+        .limit(1)
+    ).first()
 
 
 def training_minutes_on(db: Session, user_id: int, day: date) -> tuple[int, int]:
@@ -147,7 +160,8 @@ def ensure_target(db: Session, user_id: int, day: date | None = None) -> Fitness
     weight = latest_weight(db, user_id, profile)
     if weight is None:
         raise HTTPException(
-            status.HTTP_400_BAD_REQUEST, "先记录一次体重（或填写目标体重），才能算出营养目标。"
+            status.HTTP_400_BAD_REQUEST,
+            "还没有记录过当前体重：目标体重不能代替当前体重，请先在「进度」里记录一次体重，再生成营养目标。",
         )
     height = float(profile.height_cm or 0)
     if height <= 0:
@@ -252,16 +266,69 @@ def start_session(db: Session, user_id: int, payload: dict) -> FitnessSession:
         plan_id=plan.id if plan else None,
         day_index=day_index,
         title=(title or "训练")[:64],
-        duration_min=payload.get("duration_min"),
-        rpe=payload.get("rpe"),
+        # 开始训练只建一条"进行中"记录；时长与强度在结束时由用户填写，
+        # 否则会在还没练的时候就产生训练消耗，营养目标会被算多。
+        duration_min=None,
+        rpe=None,
         notes=payload.get("notes"),
-        status="done",
+        status="in_progress",
     )
     db.add(row)
     db.commit()
     db.refresh(row)
-    rebuild_target(db, user_id)
     return row
+
+
+def active_session(db: Session, user_id: int) -> FitnessSession | None:
+    return db.scalars(
+        select(FitnessSession)
+        .where(FitnessSession.user_id == user_id, FitnessSession.status == "in_progress")
+        .order_by(FitnessSession.performed_at.desc(), FitnessSession.id.desc())
+        .limit(1)
+    ).first()
+
+
+def finish_session(db: Session, user_id: int, session_id: int, payload: dict) -> FitnessSession:
+    """结束训练：写入真实时长与强度，再按训练量重算当天营养目标。"""
+    session = db.get(FitnessSession, session_id)
+    if session is None or session.user_id != user_id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "训练记录不存在")
+    if session.status == "done":
+        raise HTTPException(status.HTTP_409_CONFLICT, "这次训练已经结束了，不能重复结束。")
+    if session.status == "skipped":
+        raise HTTPException(status.HTTP_409_CONFLICT, "这次训练已取消，不能再结束。")
+    duration = payload.get("duration_min")
+    if duration is None or int(duration) < 1:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "请填写这次训练的实际时长（分钟）。")
+    if int(duration) > 600:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "单次训练时长超过 600 分钟，请检查是否填错。")
+    rpe = payload.get("rpe")
+    if rpe is not None and not (1 <= int(rpe) <= 10):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "训练强度请填 1-10。")
+    session.duration_min = int(duration)
+    session.rpe = int(rpe) if rpe is not None else 7
+    if payload.get("notes") is not None:
+        session.notes = str(payload["notes"])[:300]
+    session.status = "done"
+    db.commit()
+    db.refresh(session)
+    rebuild_target(db, user_id)
+    return session
+
+
+def skip_session(db: Session, user_id: int, session_id: int) -> FitnessSession:
+    session = db.get(FitnessSession, session_id)
+    if session is None or session.user_id != user_id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "训练记录不存在")
+    if session.status == "done":
+        raise HTTPException(status.HTTP_409_CONFLICT, "已完成的训练不能取消。")
+    session.status = "skipped"
+    session.duration_min = None
+    session.rpe = None
+    db.commit()
+    db.refresh(session)
+    rebuild_target(db, user_id)
+    return session
 
 
 def add_set(db: Session, user_id: int, session_id: int, payload: dict) -> dict:
@@ -325,6 +392,8 @@ def session_detail(db: Session, user_id: int, session_id: int) -> dict:
         "performed_at": session.performed_at,
         "duration_min": session.duration_min,
         "rpe": session.rpe,
+        "status": session.status,
+        "notes": session.notes,
         "sets": [
             {
                 "id": s.id,
@@ -385,7 +454,26 @@ def day_nutrition(db: Session, user_id: int, day: date | None = None) -> dict:
         "carbs_g": round(sum(m.carbs_g for m in meals)),
         "fat_g": round(sum(m.fat_g for m in meals)),
     }
-    target = ensure_target(db, user_id, day)
+    try:
+        target = ensure_target(db, user_id, day)
+        target_payload = {
+            "kcal": target.kcal,
+            "protein_g": target.protein_g,
+            "carbs_g": target.carbs_g,
+            "fat_g": target.fat_g,
+            "basis": target.basis,
+        }
+        remaining = {
+            "kcal": round(target.kcal - totals["kcal"]),
+            "protein_g": round(target.protein_g - totals["protein_g"]),
+        }
+    except HTTPException as exc:
+        # 还没记录当前体重时不能凭空造一个目标，但也不能因此阻止用户记录饮食。
+        if exc.status_code != status.HTTP_400_BAD_REQUEST:
+            raise
+        target = None
+        target_payload = None
+        remaining = None
     return {
         "date": day.isoformat(),
         "meals": [
@@ -403,17 +491,13 @@ def day_nutrition(db: Session, user_id: int, day: date | None = None) -> dict:
             for m in meals
         ],
         "totals": totals,
-        "target": {
-            "kcal": target.kcal,
-            "protein_g": target.protein_g,
-            "carbs_g": target.carbs_g,
-            "fat_g": target.fat_g,
-            "basis": target.basis,
-        },
-        "remaining": {
-            "kcal": round(target.kcal - totals["kcal"]),
-            "protein_g": round(target.protein_g - totals["protein_g"]),
-        },
+        "target": target_payload,
+        "remaining": remaining,
+        "target_hint": (
+            None
+            if target_payload
+            else "还没有当前体重记录，暂时无法生成营养目标；先记录一次体重即可自动生成。"
+        ),
     }
 
 
@@ -652,3 +736,165 @@ def interop_summary(db: Session, raw_token: str) -> dict:
         "weekly": review,
         "disclaimer": "数据由用户主动授权共享；仅用于生成训练与饮食建议，不用于诊断。",
     }
+
+
+APPLE_HEALTH_TYPES = {
+    "HKQuantityTypeIdentifierBodyMass": ("weight_kg", "kg"),
+    "HKQuantityTypeIdentifierBodyFatPercentage": ("body_fat_pct", "%"),
+    "HKQuantityTypeIdentifierStepCount": ("steps", "count"),
+    "HKQuantityTypeIdentifierActiveEnergyBurned": ("active_energy_kcal", "kcal"),
+    "HKQuantityTypeIdentifierAppleExerciseTime": ("exercise_min", "min"),
+}
+
+_HEALTH_DATE_FORMATS = ("%Y-%m-%d %H:%M:%S %z", "%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S%z")
+
+
+def _parse_health_time(raw: str) -> datetime | None:
+    text = (raw or "").strip()
+    for fmt in _HEALTH_DATE_FORMATS:
+        try:
+            parsed = datetime.strptime(text, fmt)
+        except ValueError:
+            continue
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return parsed
+    return None
+
+
+def _open_health_xml(content: bytes):
+    """Apple 健康导出可能是 export.zip，也可能是单个 export.xml。"""
+    if content[:2] == b"PK":
+        import io
+        import zipfile
+
+        try:
+            archive = zipfile.ZipFile(io.BytesIO(content))
+        except zipfile.BadZipFile as exc:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "压缩包损坏，请重新从 Apple 健康导出。") from exc
+        names = [n for n in archive.namelist() if n.lower().endswith(".xml")]
+        target = next((n for n in names if n.endswith("apple_health_export/export.xml")), None)
+        target = target or next((n for n in names if n.endswith("export.xml")), None) or (names[0] if names else None)
+        if target is None:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "压缩包里没有找到 export.xml。")
+        return archive.open(target)
+    return io.BytesIO(content)
+
+
+def import_apple_health(db: Session, user_id: int, content: bytes, filename: str = "") -> dict:
+    """导入 Apple 健康导出文件：只读所需样本，按外部 ID 去重，体重同时写进测量记录。"""
+    import io
+    import xml.etree.ElementTree as ET
+
+    profile = require_consent(db, user_id)
+    limit = settings.fitness_health_import_max_mb * 1024 * 1024
+    if not content:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "文件是空的。")
+    if len(content) > limit:
+        raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, f"文件超过 {settings.fitness_health_import_max_mb}MB。")
+
+    stream = _open_health_xml(content) if content[:2] == b"PK" else io.BytesIO(content)
+    counts: dict[str, int] = {}
+    imported = 0
+    skipped = 0
+    measurements_created = 0
+    existing = set(
+        db.scalars(
+            select(FitnessHealthSample.external_id).where(FitnessHealthSample.user_id == user_id)
+        ).all()
+    )
+    weight_days: set[date] = set()
+    try:
+        for _event, elem in ET.iterparse(stream, events=("end",)):
+            if elem.tag != "Record":
+                continue
+            raw_type = elem.attrib.get("type", "")
+            mapped = APPLE_HEALTH_TYPES.get(raw_type)
+            if mapped is None:
+                elem.clear()
+                continue
+            sample_type, unit = mapped
+            try:
+                value = float(elem.attrib.get("value", ""))
+            except ValueError:
+                elem.clear()
+                continue
+            start_at = _parse_health_time(elem.attrib.get("startDate", ""))
+            if start_at is None:
+                elem.clear()
+                continue
+            external_id = elem.attrib.get("uuid") or f"{raw_type}:{elem.attrib.get('startDate','')}:{value}"
+            external_id = external_id[:80]
+            if external_id in existing:
+                skipped += 1
+                elem.clear()
+                continue
+            db.add(
+                FitnessHealthSample(
+                    user_id=user_id,
+                    source="apple_health",
+                    sample_type=sample_type,
+                    start_at=start_at,
+                    value=value,
+                    unit=elem.attrib.get("unit", unit) or unit,
+                    external_id=external_id,
+                )
+            )
+            existing.add(external_id)
+            counts[sample_type] = counts.get(sample_type, 0) + 1
+            imported += 1
+            if sample_type == "weight_kg" and 20 <= value <= 400:
+                day = start_at.date()
+                if day not in weight_days:
+                    already = db.scalar(
+                        select(FitnessMeasurement.id).where(
+                            FitnessMeasurement.user_id == user_id,
+                            FitnessMeasurement.weight_kg.is_not(None),
+                            FitnessMeasurement.measured_at >= datetime.combine(day, datetime.min.time(), tzinfo=timezone.utc),
+                            FitnessMeasurement.measured_at < datetime.combine(day + timedelta(days=1), datetime.min.time(), tzinfo=timezone.utc),
+                        )
+                    )
+                    if already is None:
+                        db.add(
+                            FitnessMeasurement(
+                                user_id=user_id,
+                                weight_kg=value,
+                                measured_at=start_at,
+                                note="Apple 健康导入",
+                            )
+                        )
+                        measurements_created += 1
+                weight_days.add(day)
+            elem.clear()
+    except ET.ParseError as exc:
+        db.rollback()
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "XML 解析失败，文件可能不完整。") from exc
+    db.commit()
+    if imported:
+        rebuild_target(db, user_id)
+    return {
+        "source": "apple_health",
+        "filename": filename[:120],
+        "imported": imported,
+        "skipped_duplicated": skipped,
+        "by_type": counts,
+        "measurements_created": measurements_created,
+        "note": "只导入了体重、体脂、步数、活动能量、运动时长；其它健康数据没有读取。",
+    }
+
+
+def list_health_samples(db: Session, user_id: int, limit: int = 200) -> list[FitnessHealthSample]:
+    return list(
+        db.scalars(
+            select(FitnessHealthSample)
+            .where(FitnessHealthSample.user_id == user_id)
+            .order_by(FitnessHealthSample.start_at.desc())
+            .limit(min(max(limit, 1), 500))
+        )
+    )
+
+
+def delete_health_samples(db: Session, user_id: int) -> int:
+    result = db.execute(delete(FitnessHealthSample).where(FitnessHealthSample.user_id == user_id))
+    db.commit()
+    return int(result.rowcount or 0)

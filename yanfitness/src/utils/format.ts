@@ -80,6 +80,32 @@ export function setSummary(weight: number | null, reps: number | null): string {
 }
 
 /** 训练录像页的定位说明：做到了什么、没有做什么，都写清楚。 */
+/** 结束训练时的提示：没填时长就用开始时间估算，并说明会重算营养目标。 */
+export function finishHint(minutes: number): string {
+  if (minutes <= 0) return "还没开始训练。";
+  return `已练约 ${minutes} 分钟；结束后会按实际时长与强度重算今天的营养目标。`;
+}
+
+/** AI 识别结果的中文摘要：明确"只是候选，要你确认份量"。 */
+export function recognizeSummary(total: number, matched: number, unmatched: string[]): string {
+  const parts = [`识别到 ${total} 种食物，已填入 ${matched} 种，请核对份量后再估算。`];
+  if (unmatched.length) parts.push(`不在内置食物库、需要你手动选等价食物：${unmatched.join("、")}。`);
+  return parts.join(" ");
+}
+
+/** Apple 健康导入结果的中文摘要。 */
+export function healthSummary(res: {
+  imported: number;
+  skipped_duplicated: number;
+  measurements_created: number;
+  by_type: Record<string, number>;
+}): string {
+  const types = Object.entries(res.by_type)
+    .map(([k, v]) => `${k} ${v} 条`)
+    .join("、");
+  return `已导入 ${res.imported} 条（${types || "无"}），新增体重记录 ${res.measurements_created} 条，跳过重复 ${res.skipped_duplicated} 条。`;
+}
+
 export function videoAnalysisNote(): string {
   return "当前版本可以拍摄并回看训练视频，配合动作要点与常见错误自查；AI 自动姿态识别需要端上姿态模型，尚未接入，不做假演示。";
 }

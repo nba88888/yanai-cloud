@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { Alert, ScrollView, StyleSheet, Text, View } from "react-native";
+import * as DocumentPicker from "expo-document-picker";
 
 import { fitness } from "../api/client";
-import type { Measurement, WeeklyReview } from "../api/types";
+import type { HealthSample, Measurement, WeeklyReview } from "../api/types";
 import { colors, radius, spacing } from "../theme";
-import { metricText, parseWeight } from "../utils/format";
+import { healthSummary, metricText, parseWeight } from "../utils/format";
 import { Btn, Card, Field, Muted, Title } from "./ui";
 
 export default function ProgressScreen({ refreshKey, onSaved }: { refreshKey: number; onSaved: () => void }) {
@@ -17,12 +18,21 @@ export default function ProgressScreen({ refreshKey, onSaved }: { refreshKey: nu
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [samples, setSamples] = useState<HealthSample[]>([]);
+  const [healthMsg, setHealthMsg] = useState<string | null>(null);
+  const [healthBusy, setHealthBusy] = useState(false);
 
   const load = useCallback(async () => {
     try {
       const res = await fitness.measurements();
       setItems(res.items);
       setWeekly(await fitness.weekly());
+      try {
+        const health = await fitness.healthSamples();
+        setSamples(health.items);
+      } catch {
+        setSamples([]);
+      }
     } catch (err) {
       setError((err as Error).message);
     }
@@ -58,6 +68,52 @@ export default function ProgressScreen({ refreshKey, onSaved }: { refreshKey: nu
     } finally {
       setBusy(false);
     }
+  };
+
+  /** 从 Apple 健康 App 导出的 export.zip / export.xml 导入（用户自己授权导出，App 不读别的数据）。 */
+  const importHealth = async () => {
+    setHealthBusy(true);
+    setHealthMsg(null);
+    setError(null);
+    try {
+      const picked = await DocumentPicker.getDocumentAsync({
+        type: ["application/zip", "text/xml", "application/xml"],
+        copyToCacheDirectory: true,
+      });
+      if (picked.canceled || !picked.assets?.[0]) return;
+      const asset = picked.assets[0];
+      const res = await fitness.importHealth({
+        uri: asset.uri,
+        name: asset.name ?? "export.zip",
+        type: asset.mimeType ?? "application/zip",
+      });
+      setHealthMsg(healthSummary(res));
+      await load();
+      onSaved();
+    } catch (err) {
+      setHealthMsg((err as Error).message);
+    } finally {
+      setHealthBusy(false);
+    }
+  };
+
+  const clearHealth = () => {
+    Alert.alert("删除导入的健康数据？", "只删除从 Apple 健康导入的样本，你自己记录的体重不受影响。", [
+      { text: "取消", style: "cancel" },
+      {
+        text: "删除",
+        style: "destructive",
+        onPress: async () => {
+          try {
+            const res = await fitness.deleteHealthSamples();
+            setHealthMsg(`已删除 ${res.deleted} 条导入样本。`);
+            await load();
+          } catch (err) {
+            setHealthMsg((err as Error).message);
+          }
+        },
+      },
+    ]);
   };
 
   const weightPoints = items.filter((i) => i.weight_kg !== null).slice(0, 14).reverse();
@@ -104,6 +160,18 @@ export default function ProgressScreen({ refreshKey, onSaved }: { refreshKey: nu
             {m.note ? ` · ${m.note}` : ""}
           </Text>
         ))}
+      </Card>
+
+      <Card>
+        <Title>同步 Apple 健康</Title>
+        <Muted>
+          在 iPhone 的「健康」App 里点头像 → 导出所有健康数据，会得到 export.zip；选它导入即可。
+          只读取体重、体脂、步数、活动能量与运动时长，其它数据不会被解析。授权与删除都由你控制。
+        </Muted>
+        <Btn text="选择 export.zip 导入" tone="ghost" loading={healthBusy} onPress={importHealth} />
+        <Btn text="删除已导入的健康数据" tone="danger" onPress={clearHealth} />
+        {healthMsg ? <Text style={styles.message}>{healthMsg}</Text> : null}
+        <Muted>已导入样本：{samples.length} 条</Muted>
       </Card>
 
       {weekly ? (

@@ -5,7 +5,8 @@ import * as ImagePicker from "expo-image-picker";
 import { fitness } from "../api/client";
 import type { Exercise, Plan, SessionRow } from "../api/types";
 import { colors, radius, spacing } from "../theme";
-import { setSummary, videoAnalysisNote } from "../utils/format";
+import { finishHint, setSummary, videoAnalysisNote } from "../utils/format";
+import { elapsedMinutes } from "../utils/url";
 import { Btn, Card, Field, Muted, Pill, Title, styles as ui } from "./ui";
 
 export default function TrainScreen({ refreshKey }: { refreshKey: number }) {
@@ -20,6 +21,11 @@ export default function TrainScreen({ refreshKey }: { refreshKey: number }) {
   const [reps, setReps] = useState("10");
   const [advice, setAdvice] = useState<string | null>(null);
   const [videoPath, setVideoPath] = useState<string | null>(null);
+  const [startedAt, setStartedAt] = useState<number | null>(null);
+  const [durationInput, setDurationInput] = useState("");
+  const [rpeInput, setRpeInput] = useState("7");
+  const [notesInput, setNotesInput] = useState("");
+  const [poseMessage, setPoseMessage] = useState<string | null>(null);
   const [openSlug, setOpenSlug] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -32,6 +38,12 @@ export default function TrainScreen({ refreshKey }: { refreshKey: number }) {
       setExercises(lib.items);
       const list = await fitness.sessions();
       setSessions(list.items);
+      const ongoing = await fitness.activeSession();
+      if (ongoing.active) {
+        setSessionId(ongoing.active.id);
+        setCurrentTitle(ongoing.active.title);
+        setStartedAt((prev) => prev ?? Date.now());
+      }
     } catch (err) {
       setError((err as Error).message);
     }
@@ -54,13 +66,17 @@ export default function TrainScreen({ refreshKey }: { refreshKey: number }) {
     }
   };
 
-  const startDay = async (dayIndex: number, title: string, duration: number) => {
+  const startDay = async (dayIndex: number, title: string) => {
     setBusy(true);
     setError(null);
     try {
-      const res = await fitness.startSession({ day_index: dayIndex, title, duration_min: duration, rpe: 7 });
+      // 开始时只建"进行中"记录：时长与强度在结束时按真实情况填写
+      const res = await fitness.startSession({ day_index: dayIndex, title });
       setSessionId(res.id);
       setCurrentTitle(res.title);
+      setStartedAt(Date.now());
+      setDurationInput("");
+      setNotesInput("");
       setAdvice(res.message);
     } catch (err) {
       setError((err as Error).message);
@@ -84,6 +100,60 @@ export default function TrainScreen({ refreshKey }: { refreshKey: number }) {
       setError((err as Error).message);
     } finally {
       setBusy(false);
+    }
+  };
+
+  const elapsed = () => elapsedMinutes(startedAt);
+
+  const finishWorkout = async () => {
+    if (!sessionId) return;
+    const minutes = Number(durationInput) || elapsed();
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fitness.finishSession(sessionId, {
+        duration_min: minutes,
+        rpe: Number(rpeInput) || undefined,
+        notes: notesInput.trim() || undefined,
+      });
+      setAdvice(res.message);
+      setSessionId(null);
+      setStartedAt(null);
+      setDurationInput("");
+      setNotesInput("");
+      await load();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const cancelWorkout = async () => {
+    if (!sessionId) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await fitness.skipSession(sessionId);
+      setAdvice("这次训练已取消，不计入训练量。");
+      setSessionId(null);
+      setStartedAt(null);
+      await load();
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const checkPoseSupport = async () => {
+    setPoseMessage(null);
+    try {
+      const res = await fitness.poseAnalysis();
+      setPoseMessage(res.detail ?? "服务端未给出结论。");
+    } catch (err) {
+      // 501 是"尚未实现"的如实回答，原样展示，不伪装成已分析
+      setPoseMessage((err as Error).message);
     }
   };
 
@@ -130,7 +200,7 @@ export default function TrainScreen({ refreshKey }: { refreshKey: number }) {
                     {ex.name} {ex.sets} 组 × {ex.reps} 次
                   </Text>
                 ))}
-                <Btn text="开始这一天的训练" onPress={() => startDay(day.day_index, day.title, 50)} />
+                <Btn text="开始这一天的训练" onPress={() => startDay(day.day_index, day.title)} />
               </View>
             ))}
           </>
@@ -157,6 +227,22 @@ export default function TrainScreen({ refreshKey }: { refreshKey: number }) {
             <Field label="次数" value={reps} onChangeText={setReps} keyboardType="number-pad" placeholder="10" />
             <Btn text="记录这一组" loading={busy} onPress={logSet} />
             {advice ? <Text style={styles.advice}>{advice}</Text> : null}
+
+            <View style={styles.finishBox}>
+              <Text style={styles.dayTitle}>结束这次训练</Text>
+              <Muted>{finishHint(elapsed())}</Muted>
+              <Field
+                label="实际时长（分钟，留空用估算值）"
+                value={durationInput}
+                onChangeText={setDurationInput}
+                keyboardType="number-pad"
+                placeholder={String(elapsed())}
+              />
+              <Field label="强度 RPE（1-10）" value={rpeInput} onChangeText={setRpeInput} keyboardType="number-pad" />
+              <Field label="备注（可选）" value={notesInput} onChangeText={setNotesInput} placeholder="最后两组有点顶" />
+              <Btn text="结束训练并更新营养目标" tone="strength" loading={busy} onPress={finishWorkout} />
+              <Btn text="取消这次训练（不计入）" tone="ghost" onPress={cancelWorkout} />
+            </View>
           </>
         ) : (
           <Muted>先在上面点「开始这一天的训练」，就能逐组记录重量与次数。</Muted>
@@ -178,6 +264,8 @@ export default function TrainScreen({ refreshKey }: { refreshKey: number }) {
         <Title>训练视频与动作自查</Title>
         <Muted>{videoAnalysisNote()}</Muted>
         <Btn text="拍摄训练视频" tone="nutrition" onPress={recordVideo} />
+        <Btn text="查询姿态分析能力" tone="ghost" onPress={checkPoseSupport} />
+        {poseMessage ? <Text style={styles.advice}>{poseMessage}</Text> : null}
         {videoPath ? (
           <Text style={styles.advice}>已录制，保存在本机：{videoPath}
             {"\n"}回看时对照下面的动作要点与常见错误逐项检查。
@@ -223,6 +311,7 @@ const styles = StyleSheet.create({
   groupTitle: { color: colors.strength, fontSize: 13, fontWeight: "700", marginBottom: 4 },
   exRow: { borderBottomWidth: 1, borderBottomColor: colors.border, paddingVertical: 6 },
   exDetail: { backgroundColor: colors.cardSoft, borderRadius: radius.sm, padding: spacing.sm, marginTop: 4 },
+  finishBox: { borderTopWidth: 1, borderTopColor: colors.border, marginTop: spacing.md, paddingTop: spacing.sm },
   mistake: { color: colors.warning, fontSize: 12, marginTop: 4, lineHeight: 18 },
   advice: { color: colors.nutrition, fontSize: 13, lineHeight: 20, marginTop: spacing.sm },
   error: { color: colors.danger, fontSize: 13, lineHeight: 19, marginTop: spacing.sm },

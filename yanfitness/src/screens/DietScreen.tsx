@@ -3,9 +3,9 @@ import { Alert, ScrollView, StyleSheet, Text, View } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 
 import { fitness } from "../api/client";
-import type { DayNutrition, Food } from "../api/types";
+import type { CapabilityReport, DayNutrition, Food } from "../api/types";
 import { colors, radius, spacing } from "../theme";
-import { MEAL_LABELS, parseGrams } from "../utils/format";
+import { MEAL_LABELS, parseGrams, recognizeSummary } from "../utils/format";
 import { Btn, Card, Field, Muted, Pill, Title, styles as ui } from "./ui";
 
 type Pick = { slug: string; name: string; grams: string };
@@ -25,12 +25,19 @@ export default function DietScreen({ refreshKey, onSaved }: { refreshKey: number
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [caps, setCaps] = useState<CapabilityReport | null>(null);
+  const [recognizing, setRecognizing] = useState(false);
 
   const load = useCallback(async () => {
     try {
       setNutrition(await fitness.nutrition());
       const res = await fitness.foods();
       setFoods(res.items);
+      try {
+        setCaps(await fitness.capabilities());
+      } catch {
+        setCaps(null);
+      }
     } catch (err) {
       setError((err as Error).message);
     }
@@ -144,6 +151,41 @@ export default function DietScreen({ refreshKey, onSaved }: { refreshKey: number
     }
   };
 
+  /** 真实 AI 识别：调用后端视觉模型拿候选；未配置模型时如实提示，绝不用手动挑选冒充识别。 */
+  const recognize = async () => {
+    if (!photo) {
+      setError("先拍一张餐食照片，再做识别。");
+      return;
+    }
+    setRecognizing(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const res = await fitness.recognizeMeal({ uri: photo });
+      const matched = res.items.filter((item) => item.slug);
+      const unmatched = res.items.filter((item) => !item.slug).map((item) => item.name);
+      const next: Pick[] = matched
+        .filter((item) => !picks.some((p) => p.slug === item.slug))
+        .map((item) => ({
+          slug: item.slug as string,
+          name: item.matched_name ?? item.name,
+          grams: String(Math.round(item.grams ?? 100)),
+        }));
+      setPicks([...picks, ...next]);
+      setEstimate(null);
+      setMessage(recognizeSummary(res.items.length, next.length, unmatched));
+    } catch (err) {
+      const e = err as Error & { status?: number };
+      setError(
+        e.status === 503
+          ? `${e.message}（当前服务端未启用 AI 识别，手动选择食物同样可以得到准确估算。）`
+          : e.message,
+      );
+    } finally {
+      setRecognizing(false);
+    }
+  };
+
   const shown = foods.filter((f) => !filter || f.name.includes(filter));
   const target = nutrition?.target;
   const totals = nutrition?.totals;
@@ -199,6 +241,13 @@ export default function DietScreen({ refreshKey, onSaved }: { refreshKey: number
 
         <Btn text={photo ? "重新拍餐食照片" : "拍餐食照片"} tone="nutrition" onPress={takePhoto} />
         {photo ? <Muted>照片：{photo}</Muted> : null}
+        <Btn
+          text={recognizing ? "正在识别…" : "用 AI 识别这张照片"}
+          tone="ghost"
+          loading={recognizing}
+          onPress={recognize}
+        />
+        <Muted>{caps?.ai_food_vision.note ?? "正在读取服务端能力状态…"}</Muted>
 
         <Field label="筛选食物" value={filter} onChangeText={setFilter} placeholder="输入食物名，如 鸡胸" />
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: spacing.sm }}>
@@ -246,7 +295,9 @@ export default function DietScreen({ refreshKey, onSaved }: { refreshKey: number
       <Card>
         <Title>说明</Title>
         <Text style={ui.muted}>
-          营养数值由内置食物库按你的份量折算，属于估算，包装食品以外包装标注为准。拍照用于留档与对照，食物名称与份量由你确认，系统不会凭空猜测。
+          营养数值由内置食物库按你的份量折算，属于估算，包装食品以外包装标注为准。
+          {"\n"}AI 识别只在你按下识别按钮时调用服务端配置的视觉模型，返回的是候选食物，份量必须由你确认后才记账；
+          服务端没有配置模型时会直接提示不可用，不会把"手动挑选食物"写成"AI 识别"。
         </Text>
       </Card>
     </ScrollView>
