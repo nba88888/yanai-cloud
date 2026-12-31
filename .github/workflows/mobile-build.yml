@@ -294,7 +294,7 @@ jobs:
           if [ -n "${HOST}" ]; then
             grep -aq "$HOST" "$BUNDLE" && echo "OK: bundle 内含正式域名 $HOST"
           else
-            grep -aq "配置盐AI 服务器" "$BUNDLE" && echo "OK: bundle 内含服务器配置页，未内置默认地址"
+            grep -aq "yanai.api_base" "$BUNDLE" && echo "OK: bundle 内含服务器配置页，未内置默认地址"
           fi
 
       - name: Package unsigned ipa
