@@ -191,6 +191,20 @@ jobs:
           print("替换次数:", touched)
           if touched == 0:
               sys.exit("fmt 仍为 c++20，覆盖未生效")
+          # 关键：即使 -std=c++17，Apple clang 仍可能定义 __cpp_consteval，
+          # fmt 会继续走 consteval 分支，因此直接在 fmt 的 xcconfig 里关掉。
+          for path in files:
+              body = open(path).read()
+              if "FMT_USE_CONSTEVAL=0" in body:
+                  continue
+              if not body.endswith("\n"):
+                  body += "\n"
+              body += "GCC_PREPROCESSOR_DEFINITIONS = $(inherited) FMT_USE_CONSTEVAL=0\n"
+              open(path, "w").write(body)
+          for path in files:
+              for line in open(path):
+                  if "GCC_PREPROCESSOR_DEFINITIONS" in line or "CLANG_CXX_LANGUAGE_STANDARD" in line:
+                      print(f"{path}: {line.strip()}")
           PYEOF
 
       - name: Build unsigned app
