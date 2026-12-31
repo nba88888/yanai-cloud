@@ -6,6 +6,7 @@ import {
   probeConnection,
   resolveApiBase,
 } from "../src/api/config";
+import { validateServerBase } from "../src/api/config";
 
 describe("resolveApiBase", () => {
   it("使用 EXPO_PUBLIC_API_BASE 并去掉尾部斜杠", () => {
@@ -93,5 +94,18 @@ describe("probeConnection", () => {
     const result = await probeConnection("https://api.yanai.example.com", slowFetch, 30);
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.error).toContain("超时");
+  });
+});
+
+describe("运行时服务器配置", () => {
+  it("接受正式 https 地址并规范化", () => {
+    expect(validateServerBase(" https://ai.example.com/ ")).toBe("https://ai.example.com");
+  });
+
+  it("拒绝回环地址与非法协议", () => {
+    expect(() => validateServerBase("http://127.0.0.1:8000")).toThrow(ApiBaseConfigError);
+    expect(() => validateServerBase("http://localhost:8000")).toThrow(ApiBaseConfigError);
+    expect(() => validateServerBase("ftp://ai.example.com")).toThrow(ApiBaseConfigError);
+    expect(() => validateServerBase("")).toThrow(ApiBaseConfigError);
   });
 });

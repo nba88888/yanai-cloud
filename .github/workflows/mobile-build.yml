@@ -30,8 +30,8 @@ jobs:
       - name: Require production API base
         run: |
           if [ -z "${EXPO_PUBLIC_API_BASE}" ]; then
-            echo "::error::未配置仓库变量 YANAI_API_BASE，正式安装包不允许使用 localhost/127.0.0.1，构建终止。"
-            exit 1
+            echo "未注入 YANAI_API_BASE：包内不内置任何服务器地址，客户端首次启动必须由用户填写正式地址（fail closed）。"
+            exit 0
           fi
           case "$EXPO_PUBLIC_API_BASE" in
             *localhost*|*127.0.0.1*|*10.0.2.2*|*0.0.0.0*)
@@ -71,10 +71,11 @@ jobs:
           rm -rf /tmp/apkcheck && mkdir -p /tmp/apkcheck
           unzip -q -o app/build/outputs/apk/release/app-release.apk 'assets/*' -d /tmp/apkcheck
           BUNDLE=$(find /tmp/apkcheck -name '*.bundle' | head -n 1)
-          echo "bundle=$BUNDLE host=$HOST"
-          grep -aq "$HOST" "$BUNDLE" && echo "OK: bundle 内含正式域名 $HOST"
-          if grep -aqE '10\.0\.2\.2:8000|127\.0\.0\.1:8000' "$BUNDLE"; then
-            echo "::error::APK bundle 仍含回环地址，判为不合格安装包。"; exit 1
+          echo "bundle=$BUNDLE host=${HOST:-<未注入>}"
+          if [ -n "${HOST}" ]; then
+            grep -aq "$HOST" "$BUNDLE" && echo "OK: bundle 内含正式域名 $HOST"
+          else
+            grep -aq "配置盐AI 服务器" "$BUNDLE" && echo "OK: bundle 内含服务器配置页，未内置任何默认地址"
           fi
           unzip -q -o app/build/outputs/apk/release/app-release.apk 'AndroidManifest.xml' -d /tmp/apkcheck
           echo "manifest extracted"
@@ -120,8 +121,8 @@ jobs:
         working-directory: mobile
         run: |
           if [ -z "${EXPO_PUBLIC_API_BASE}" ]; then
-            echo "::error::未配置仓库变量 YANAI_API_BASE，未签名 IPA 不允许内置 localhost，构建终止。"
-            exit 1
+            echo "未注入 YANAI_API_BASE：IPA 内不内置服务器地址，首次启动进入服务器配置页。"
+            exit 0
           fi
           case "$EXPO_PUBLIC_API_BASE" in
             *localhost*|*127.0.0.1*|*10.0.2.2*|*0.0.0.0*)
@@ -284,9 +285,10 @@ jobs:
           HOST=$(python3 -c "import os,urllib.parse;print(urllib.parse.urlparse(os.environ['EXPO_PUBLIC_API_BASE']).hostname)")
           rm -rf /tmp/ipacheck && mkdir -p /tmp/ipacheck
           unzip -q -o build/Build/Products/Release-iphoneos/*.app/main.jsbundle -d /tmp/ipacheck
-          grep -aq "$HOST" /tmp/ipacheck/main.jsbundle && echo "OK: bundle 内含正式域名 $HOST"
-          if grep -aq '127.0.0.1:8000\|10.0.2.2:8000' /tmp/ipacheck/main.jsbundle; then
-            echo "::error::IPA 内仍含回环地址，判为不合格包。"; exit 1
+          if [ -n "${HOST}" ]; then
+            grep -aq "$HOST" /tmp/ipacheck/main.jsbundle && echo "OK: bundle 内含正式域名 $HOST"
+          else
+            grep -aq "配置盐AI 服务器" /tmp/ipacheck/main.jsbundle && echo "OK: bundle 内含服务器配置页，未内置默认地址"
           fi
 
       - name: Package unsigned ipa

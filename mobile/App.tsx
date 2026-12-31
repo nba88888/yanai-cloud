@@ -1,19 +1,19 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { API_BASE_INFO, assertBootConfig } from "./src/api/client";
+import { apiBaseInfo, hasServerBase, loadServerBase } from "./src/api/client";
 import { ActivityIndicator, StatusBar, StyleSheet, Text, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 
 import { api, loadToken, setUnauthorizedHandler } from "./src/api/client";
 import type { User } from "./src/api/types";
 import { ChatScreen } from "./src/screens/ChatScreen";
+import { ServerSetupScreen } from "./src/screens/ServerSetupScreen";
 import { LoginScreen } from "./src/screens/LoginScreen";
 import { theme } from "./src/theme";
 
-type Boot = "loading" | "loggedOut" | "loggedIn";
+type Boot = "loading" | "needsSetup" | "loggedOut" | "loggedIn";
 
 export default function App() {
   const [boot, setBoot] = useState<Boot>("loading");
-  const [configError, setConfigError] = useState<string | null>(null);
   const [user, setUser] = useState<User | null>(null);
 
   const logout = useCallback(async () => {
@@ -23,19 +23,17 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    // fail closed：release 包若仍指向回环地址，直接停在配置错误页，不进入登录流程。
-    try {
-      assertBootConfig();
-    } catch (error) {
-      setConfigError(error instanceof Error ? error.message : String(error));
-      setBoot("loggedOut");
-      return;
-    }
     setUnauthorizedHandler(() => {
       setUser(null);
       setBoot("loggedOut");
     });
     (async () => {
+      // fail closed：没有可用服务器地址时先让用户填写正式地址，不进入登录流程。
+      await loadServerBase();
+      if (!hasServerBase()) {
+        setBoot("needsSetup");
+        return;
+      }
       const token = await loadToken();
       if (!token) {
         setBoot("loggedOut");
@@ -63,17 +61,15 @@ export default function App() {
             <Text style={styles.hint}>正在恢复登录状态…</Text>
           </View>
         )}
-        {configError && (
-          <View style={{ padding: 24, flex: 1, justifyContent: "center" }}>
-            <Text style={{ color: "#f87171", fontSize: 16, marginBottom: 8 }}>API 配置缺失</Text>
-            <Text style={{ color: "#94a3b8", fontSize: 13 }}>{configError}</Text>
-            <Text style={{ color: "#64748b", fontSize: 12, marginTop: 12 }}>
-              当前地址：{API_BASE_INFO.baseUrl}
-            </Text>
-          </View>
+        {boot === "needsSetup" && (
+          <ServerSetupScreen
+            onConfigured={() => {
+              setBoot("loggedOut");
+            }}
+          />
         )}
 
-        {boot === "loggedOut" && !configError && (
+        {boot === "loggedOut" && (
           <LoginScreen
             onLoggedIn={(u) => {
               setUser(u);

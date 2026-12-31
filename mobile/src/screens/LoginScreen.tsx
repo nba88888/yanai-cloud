@@ -10,7 +10,7 @@ import {
   View,
 } from "react-native";
 
-import { API_BASE_INFO, api, ApiError, checkServer } from "../api/client";
+import { api, ApiError, apiBaseInfo, checkServer } from "../api/client";
 import type { User } from "../api/types";
 import { theme } from "../theme";
 
@@ -21,7 +21,7 @@ export function LoginScreen({ onLoggedIn }: { onLoggedIn: (user: User) => void }
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [conn, setConn] = useState<string | null>(
-    API_BASE_INFO.warning ? API_BASE_INFO.warning : null,
+    apiBaseInfo().warning ?? null,
   );
   const [probing, setProbing] = useState(false);
 
@@ -30,9 +30,9 @@ export function LoginScreen({ onLoggedIn }: { onLoggedIn: (user: User) => void }
     const result = await checkServer();
     setProbing(false);
     if (result.ok) {
-      setConn(`已连接 ${API_BASE_INFO.baseUrl}（${result.latencyMs}ms，状态 ${result.status}）`);
+      setConn(`已连接 ${apiBaseInfo().baseUrl}（${result.latencyMs}ms，状态 ${result.status}）`);
     } else {
-      setConn(`连接失败 ${API_BASE_INFO.baseUrl}：${result.error}`);
+      setConn(`连接失败 ${apiBaseInfo().baseUrl}：${result.error}`);
     }
   };
 
@@ -64,7 +64,7 @@ export function LoginScreen({ onLoggedIn }: { onLoggedIn: (user: User) => void }
       <Text style={styles.sub}>原生客户端 · 同一账号与云端数据</Text>
 
       <View style={styles.card}>
-        <Text style={styles.server}>{API_BASE_INFO.baseUrl}</Text>
+        <Text style={styles.server}>{apiBaseInfo().baseUrl}</Text>
         {conn ? <Text style={styles.conn}>{conn}</Text> : null}
         <Pressable onPress={testConnection} disabled={probing}>
           <Text style={styles.probe}>{probing ? "检测中…" : "检测服务器连接"}</Text>

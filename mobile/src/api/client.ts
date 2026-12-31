@@ -6,7 +6,16 @@
  */
 import { fetch as expoFetch } from "expo/fetch";
 import * as SecureStore from "expo-secure-store";
-import { assertProductionReady, probeConnection, resolveApiBase, type ConnectionProbeResult } from "./config";
+import {
+  ApiBaseConfigError as ConfigError,
+  isLoopbackUrl,
+  normalizeBase,
+  validateServerBase,
+  probeConnection,
+  resolveApiBase,
+  type ApiBaseInfo,
+  type ConnectionProbeResult,
+} from "./config";
 
 import type {
   AuthResult,
@@ -21,22 +30,76 @@ import type {
 import { SseDecoder, type ChatEvent } from "./sse";
 
 const TOKEN_KEY = "yanai.access_token";
-export const API_BASE_INFO = resolveApiBase(process.env);
-export const API_BASE = API_BASE_INFO.baseUrl;
+const SERVER_KEY = "yanai.api_base";
 
-/** 启动时校验：release 包不允许回环地址，缺失正式地址直接抛错（fail closed）。 */
-export function assertBootConfig(): void {
-  assertProductionReady(API_BASE_INFO, typeof __DEV__ !== "undefined" ? __DEV__ : true);
+const BUILD_BASE = normalizeBase(process.env.EXPO_PUBLIC_API_BASE ?? "");
+const IS_DEV = typeof __DEV__ !== "undefined" ? __DEV__ : true;
+
+let runtimeBase: string | null = null;
+
+/** 当前生效的服务器地址：运行时配置优先，其次构建期注入；开发环境才允许回环兜底。 */
+export function apiBase(): string {
+  if (runtimeBase) return runtimeBase;
+  if (BUILD_BASE) return BUILD_BASE;
+  if (IS_DEV) return resolveApiBase({}).baseUrl;
+  return "";
+}
+
+export function apiBaseInfo(): ApiBaseInfo {
+  const base = apiBase();
+  if (base) {
+    const loopback = isLoopbackUrl(base);
+    return {
+      baseUrl: base,
+      source: BUILD_BASE === base ? "env" : "runtime",
+      isLoopback: loopback,
+      warning: loopback ? "当前服务器地址是回环地址，真机无法连接。" : null,
+    };
+  }
+  return {
+    baseUrl: "",
+    source: "unset",
+    isLoopback: false,
+    warning: "尚未配置服务器地址，请先填写正式 HTTPS 地址。",
+  };
+}
+
+/** 从安全存储恢复用户配置的服务器地址。 */
+export async function loadServerBase(): Promise<string | null> {
+  const stored = (await SecureStore.getItemAsync(SERVER_KEY)) ?? "";
+  runtimeBase = stored ? normalizeBase(stored) : null;
+  return runtimeBase;
+}
+
+/** 保存用户填写的正式服务器地址（拒绝回环地址）。 */
+export async function saveServerBase(raw: string): Promise<void> {
+  const base = validateServerBase(raw);
+  runtimeBase = base;
+  await SecureStore.setItemAsync(SERVER_KEY, base);
+}
+
+export async function clearServerBase(): Promise<void> {
+  runtimeBase = null;
+  await SecureStore.deleteItemAsync(SERVER_KEY);
+}
+
+/** 启动校验：没有可用服务器地址时返回 false（fail closed，不进入登录流程）。 */
+export function hasServerBase(): boolean {
+  return apiBase().length > 0;
 }
 
 /** 登录页/设置页用的连接检测：真实请求 /health。 */
 export async function checkServer(): Promise<ConnectionProbeResult> {
-  return probeConnection(API_BASE, (url, init) => expoFetch(url, init) as unknown as Promise<{
+  const base = apiBase();
+  if (!base) return { ok: false, error: "尚未配置服务器地址" };
+  return probeConnection(base, (url, init) => expoFetch(url, init) as unknown as Promise<{
     ok: boolean;
     status: number;
     json: () => Promise<unknown>;
   }>);
 }
+
+export { ConfigError as ApiBaseConfigError };
 
 export class ApiError extends Error {
   status: number;
@@ -97,7 +160,7 @@ async function request<T>(
   init: { method?: string; body?: string; headers?: Record<string, string> } = {},
 ): Promise<T> {
   const headers = await authHeaders({ "Content-Type": "application/json", ...(init.headers ?? {}) });
-  const res = await expoFetch(`${API_BASE}${path}`, { method: init.method, body: init.body, headers });
+  const res = await expoFetch(`${apiBase()}${path}`, { method: init.method, body: init.body, headers });
   if (!res.ok) throw await parseError(res);
   if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
@@ -155,7 +218,7 @@ export const api = {
     const token = await loadToken();
     const form = new FormData();
     form.append("file", { uri: file.uri, name: file.name, type: file.mimeType } as unknown as Blob);
-    const res = await expoFetch(`${API_BASE}/api/v1/knowledge/files`, {
+    const res = await expoFetch(`${apiBase()}/api/v1/knowledge/files`, {
       method: "POST",
       headers: token ? { Authorization: `Bearer ${token}` } : undefined,
       body: form,
@@ -173,7 +236,7 @@ export const api = {
     opts: { confirmPaid?: boolean; maxCostUsd?: number; signal?: AbortSignal } = {},
   ): Promise<void> => {
     const token = await loadToken();
-    const res = await expoFetch(`${API_BASE}/api/v1/chat/stream`, {
+    const res = await expoFetch(`${apiBase()}/api/v1/chat/stream`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",

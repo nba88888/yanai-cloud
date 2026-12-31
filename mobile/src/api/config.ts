@@ -8,7 +8,7 @@
  */
 import { Platform } from "react-native";
 
-export type ApiBaseSource = "env" | "loopback-default";
+export type ApiBaseSource = "env" | "runtime" | "loopback-default" | "unset";
 
 export type ApiBaseInfo = {
   baseUrl: string;
@@ -120,4 +120,13 @@ export async function probeConnection(
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** 校验用户填写的服务器地址（纯函数，便于单测）。返回规范化地址，非法则抛错。 */
+export function validateServerBase(raw: string): string {
+  const base = normalizeBase(raw);
+  if (!base) throw new ApiBaseConfigError("服务器地址不能为空");
+  if (!/^https?:\/\//i.test(base)) throw new ApiBaseConfigError("地址需以 http:// 或 https:// 开头");
+  if (isLoopbackUrl(base)) throw new ApiBaseConfigError("不能使用 localhost / 127.0.0.1 等回环地址");
+  return base;
 }
