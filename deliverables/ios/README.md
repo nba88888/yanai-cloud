@@ -1,30 +1,47 @@
 # 盐AI iOS 安装包（未签名 IPA，供全能签签名安装）
 
-## 文件
-- `yanai-0.1.0-unsigned.ipa` — 未签名 IPA，可直接导入全能签签名后安装到 iPhone
+## 一、文件与下载
+- 直接下载（不是 ZIP）：`https://raw.githubusercontent.com/nba88888/yanai-cloud/product/mobile-foundation/deliverables/ios/yanai-0.1.0-unsigned.ipa`
+- 文件：`yanai-0.1.0-unsigned.ipa`，5,088,342 字节
 - SHA256：`5d181ff265ce1c22e41ddf9eb4b12153dab1acf9b081c5dd0488660639950258`
-- 大小：5,088,342 字节
-- 构建来源：GitHub Actions run `52913741733`，job `163817107623`（macOS runner + Xcode 26.6，`CODE_SIGNING_ALLOWED=NO` 未签名构建）
+- 构建来源：GitHub Actions run `52913741733` / job `163817107623`（macOS runner + Xcode 26.6，`CODE_SIGNING_ALLOWED=NO` 未签名构建）
 
-## 包内信息（解包核验，非日志推断）
-- 结构：`Payload/AI.app`（含可执行文件 `AI`、`Assets.car`、`main.jsbundle`、`Frameworks/hermes.framework`）
+## 二、包内核验（解包读取 Info.plist，非日志推断）
+- 结构：`Payload/AI.app`，共 27 个文件
 - Bundle ID：`com.yanai.mobile`
-- 显示名：盐AI；Bundle 名 `AI`；版本 0.1.0（Build 1）
-- 最低系统：iOS 15.1；设备族：iPhone + iPad（UIDeviceFamily 1,2）
-- 架构：arm64（Mach-O 64-bit arm64）
-- 图标：`CFBundleIcons` → `AppIcon`（AppIcon60x60 等，Assets.car 内含全套尺寸）
-- 权限文案：相机 / 麦克风 / 相册，均为中文
-- 签名状态：无 `_CodeSignature`、无 `embedded.mobileprovision`；`Frameworks/hermes.framework` 亦未签名（全新未签名包）
+- 显示名：盐AI（桌面图标下显示此名）；Bundle 名 `AI`；可执行文件 `AI`
+- 版本：0.1.0（Build 1）
+- 最低系统：iOS 15.1；设备族 iPhone + iPad
+- 启动图：`SplashScreen`（`SplashScreen.storyboardc` 存在）
+- 图标：`CFBundleIcons → AppIcon`（`AppIcon60x60@2x.png`、`AppIcon76x76@2x~ipad.png`、`Assets.car` 内全套尺寸）
+- 权限文案（中文）：
+  - `NSCameraUsageDescription` = 盐AI 需要使用相机拍摄照片并发送给 AI 分析。
+  - `NSMicrophoneUsageDescription` = 盐AI 需要使用麦克风录制语音消息与实时语音对话。
+  - `NSPhotoLibraryUsageDescription` = 盐AI 需要访问相册以选择图片、视频并上传分析。
+- 网络：`NSAppTransportSecurity.NSAllowsArbitraryLoads = true`（允许填写自定义服务器地址）
+- 签名状态：无 `_CodeSignature`、无 `embedded.mobileprovision` → 未签名包
+- 内嵌 Framework：`Frameworks/hermes.framework`（`dev.hermesengine.iphoneos`，0.12.0）
 
-## 全能签签名安装步骤
-1. 下载本目录的 `yanai-0.1.0-unsigned.ipa`，核对 SHA256 上值一致。
-2. 全能签 → 导入 IPA 文件。
-3. 选择你自己已持有的证书与匹配该 iPhone 的 `.mobileprovision` 描述文件（不需要把证书或密码交给任何人）。
-4. 如提示需要重签内嵌框架，保持默认（全能签会自动对 `Frameworks/hermes.framework` 一并签名）。
-5. 签名完成后安装；首次打开若提示"未受信任的开发者"，到「设置 → 通用 → VPN与设备管理」信任对应证书。
-6. 打开 App 首屏为「配置盐AI 服务器」，填写你的正式 HTTPS 后端地址 → 点"保存并连接"（会真实请求 `/health`）→ 成功后再登录。
+## 三、需要重签的二进制（共 2 个，全能签需保证两个都签）
+1. `Payload/AI.app/AI`（主程序，Mach-O 64-bit arm64 可执行）
+2. `Payload/AI.app/Frameworks/hermes.framework/hermes`（Mach-O 64-bit arm64 动态库，未签名）
 
-## 已知限制（未验证项，不当作已完成）
-- 未在真机上安装验证；签名、安装、启动结果需你实测反馈。
-- 未内置任何默认服务器地址；不填地址无法进入登录页（fail closed，不使用 localhost 或虚构域名）。
-- 登录、聊天流式、历史、证据、文件等联网功能均尚未在真机验收。
+> 内嵌 framework 若未一并重签，安装后点开通常秒退（签名无效）。全能签默认会做深度签名；
+> 如果签名后闪退，在签名设置里开启“同时签名 Framework / 深度签名”再签一次。
+
+## 四、全能签导入 → 签名 → 安装步骤
+1. 手机或电脑下载上面的 IPA，核对 SHA256 与本文一致（可用仓库 `mobile/scripts/verify-ipa.sh` 复核）。
+2. 全能签 → 「导入」→ 选择该 `.ipa` 文件（不要选 `.zip`）。
+3. 进入签名配置：
+   - 证书：选你自己已持有的证书（不需要把私钥/密码交给任何人）
+   - 描述文件：选包含你 iPhone UDID 的 `.mobileprovision`
+   - Bundle ID：保持 `com.yanai.mobile`；若描述文件是通配符也兼容
+   - 打开“深度签名 / 签名 Framework”
+4. 点击签名，完成后安装到设备。
+5. 首次打开若提示“未受信任的开发者”：设置 → 通用 → VPN与设备管理 → 信任该证书。
+6. 打开 App，首屏是「配置盐AI 服务器」：填入你的正式 HTTPS 后端地址 → 点“保存并连接”（真实请求 `/health`）→ 成功后再登录。
+
+## 五、当前明确的未完成项
+- 真机安装、桌面图标、启动、联网：**均未验证**，需你实测后反馈。
+- 未内置任何默认服务器地址，未填地址进不了登录页（fail closed，不使用 localhost 或虚构域名）。
+- 登录、流式聊天、历史、证据、文件上传等联网功能尚未在真机验收。
