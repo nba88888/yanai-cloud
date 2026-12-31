@@ -165,29 +165,32 @@ jobs:
               sys.exit("fmt 未使用 c++17，编译参数未生效")
           PYEOF
 
-      - name: Patch fmt headers (consteval -> constexpr)
+      - name: Force fmt xcconfig to C++17
         working-directory: mobile/ios
         run: |
           python3 - <<'PYEOF'
           import glob, re, sys
-          changed = []
-          for path in glob.glob("Pods/fmt/include/fmt/*.h"):
+          files = glob.glob("Pods/Target Support Files/fmt/*.xcconfig")
+          print("xcconfig 文件:", files)
+          if not files:
+              sys.exit("未找到 fmt 的 xcconfig，无法覆盖 pod_target_xcconfig")
+          touched = 0
+          for path in files:
               src = open(path).read()
-              out = src
-              out = re.sub(r'(#\s*define\s+FMT_CONSTEVAL\s+)consteval', r'\1constexpr', out)
-              out = re.sub(r'(#\s*define\s+FMT_USE_CONSTEVAL\s+)1', r'\g<1>0', out)
-              if out != src:
+              out, n = re.subn(
+                  r"CLANG_CXX_LANGUAGE_STANDARD = c\+\+20",
+                  "CLANG_CXX_LANGUAGE_STANDARD = c++17",
+                  src,
+              )
+              if n:
                   open(path, "w").write(out)
-                  changed.append(path)
-          print("已修改头部:", changed)
-          if not changed:
-              sys.exit("未找到 FMT_CONSTEVAL 定义，补丁无效")
-          grep = []
-          for path in changed:
-              for i, line in enumerate(open(path), 1):
-                  if "FMT_CONSTEVAL" in line and "define" in line and "USE_" not in line:
-                      grep.append(f"{path}:{i}:{line.strip()}")
-          print("实际定义:", *grep, sep="\n")
+                  touched += n
+              for line in open(path):
+                  if "CLANG_CXX_LANGUAGE_STANDARD" in line:
+                      print(f"{path}: {line.strip()}")
+          print("替换次数:", touched)
+          if touched == 0:
+              sys.exit("fmt 仍为 c++20，覆盖未生效")
           PYEOF
 
       - name: Build unsigned app
