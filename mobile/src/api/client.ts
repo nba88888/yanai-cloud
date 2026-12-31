@@ -6,7 +6,7 @@
  */
 import { fetch as expoFetch } from "expo/fetch";
 import * as SecureStore from "expo-secure-store";
-import { probeConnection, resolveApiBase, type ConnectionProbeResult } from "./config";
+import { assertProductionReady, probeConnection, resolveApiBase, type ConnectionProbeResult } from "./config";
 
 import type {
   AuthResult,
@@ -23,6 +23,11 @@ import { SseDecoder, type ChatEvent } from "./sse";
 const TOKEN_KEY = "yanai.access_token";
 export const API_BASE_INFO = resolveApiBase(process.env);
 export const API_BASE = API_BASE_INFO.baseUrl;
+
+/** 启动时校验：release 包不允许回环地址，缺失正式地址直接抛错（fail closed）。 */
+export function assertBootConfig(): void {
+  assertProductionReady(API_BASE_INFO, typeof __DEV__ !== "undefined" ? __DEV__ : true);
+}
 
 /** 登录页/设置页用的连接检测：真实请求 /health。 */
 export async function checkServer(): Promise<ConnectionProbeResult> {

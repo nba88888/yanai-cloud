@@ -13,6 +13,8 @@ jobs:
   android:
     name: android-release-apk
     runs-on: ubuntu-latest
+    env:
+      EXPO_PUBLIC_API_BASE: ${{ vars.YANAI_API_BASE }}
     defaults:
       run:
         working-directory: mobile
@@ -24,6 +26,19 @@ jobs:
           node-version: "20"
           cache: npm
           cache-dependency-path: mobile/package-lock.json
+
+      - name: Require production API base
+        run: |
+          if [ -z "${EXPO_PUBLIC_API_BASE}" ]; then
+            echo "::error::未配置仓库变量 YANAI_API_BASE，正式安装包不允许使用 localhost/127.0.0.1，构建终止。"
+            exit 1
+          fi
+          case "$EXPO_PUBLIC_API_BASE" in
+            *localhost*|*127.0.0.1*|*10.0.2.2*|*0.0.0.0*)
+              echo "::error::YANAI_API_BASE 指向回环地址，正式安装包不允许，构建终止。"
+              exit 1;;
+          esac
+          echo "API base = $EXPO_PUBLIC_API_BASE"
 
       - name: Install dependencies
         run: npm ci
@@ -48,6 +63,22 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleRelease -x lint -x test --no-daemon
 
+      - name: Verify APK carries production API host
+        working-directory: mobile/android
+        run: |
+          set -euo pipefail
+          HOST=$(python3 -c "import os,urllib.parse;print(urllib.parse.urlparse(os.environ['EXPO_PUBLIC_API_BASE']).hostname)")
+          rm -rf /tmp/apkcheck && mkdir -p /tmp/apkcheck
+          unzip -q -o app/build/outputs/apk/release/app-release.apk 'assets/*' -d /tmp/apkcheck
+          BUNDLE=$(find /tmp/apkcheck -name '*.bundle' | head -n 1)
+          echo "bundle=$BUNDLE host=$HOST"
+          grep -aq "$HOST" "$BUNDLE" && echo "OK: bundle 内含正式域名 $HOST"
+          if grep -aqE '10\.0\.2\.2:8000|127\.0\.0\.1:8000' "$BUNDLE"; then
+            echo "::error::APK bundle 仍含回环地址，判为不合格安装包。"; exit 1
+          fi
+          unzip -q -o app/build/outputs/apk/release/app-release.apk 'AndroidManifest.xml' -d /tmp/apkcheck
+          echo "manifest extracted"
+
       - name: Checksum APK
         working-directory: mobile/android
         run: |
@@ -65,7 +96,8 @@ jobs:
 
   ios:
     name: ios-unsigned-ipa
-    runs-on: macos-14
+    runs-on: macos-latest
+    timeout-minutes: 45
     continue-on-error: true
     defaults:
       run:
