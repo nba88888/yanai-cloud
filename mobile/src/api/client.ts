@@ -6,7 +6,7 @@
  */
 import { fetch as expoFetch } from "expo/fetch";
 import * as SecureStore from "expo-secure-store";
-import { Platform } from "react-native";
+import { probeConnection, resolveApiBase, type ConnectionProbeResult } from "./config";
 
 import type {
   AuthResult,
@@ -21,12 +21,17 @@ import type {
 import { SseDecoder, type ChatEvent } from "./sse";
 
 const TOKEN_KEY = "yanai.access_token";
-const API_BASE_FALLBACK = Platform.select({
-  android: "http://10.0.2.2:8000",
-  default: "http://127.0.0.1:8000",
-}) as string;
+export const API_BASE_INFO = resolveApiBase(process.env);
+export const API_BASE = API_BASE_INFO.baseUrl;
 
-export const API_BASE = process.env.EXPO_PUBLIC_API_BASE || API_BASE_FALLBACK;
+/** 登录页/设置页用的连接检测：真实请求 /health。 */
+export async function checkServer(): Promise<ConnectionProbeResult> {
+  return probeConnection(API_BASE, (url, init) => expoFetch(url, init) as unknown as Promise<{
+    ok: boolean;
+    status: number;
+    json: () => Promise<unknown>;
+  }>);
+}
 
 export class ApiError extends Error {
   status: number;

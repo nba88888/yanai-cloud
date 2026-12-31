@@ -10,7 +10,7 @@ import {
   View,
 } from "react-native";
 
-import { api, ApiError } from "../api/client";
+import { API_BASE_INFO, api, ApiError, checkServer } from "../api/client";
 import type { User } from "../api/types";
 import { theme } from "../theme";
 
@@ -20,6 +20,21 @@ export function LoginScreen({ onLoggedIn }: { onLoggedIn: (user: User) => void }
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [conn, setConn] = useState<string | null>(
+    API_BASE_INFO.warning ? API_BASE_INFO.warning : null,
+  );
+  const [probing, setProbing] = useState(false);
+
+  const testConnection = async () => {
+    setProbing(true);
+    const result = await checkServer();
+    setProbing(false);
+    if (result.ok) {
+      setConn(`已连接 ${API_BASE_INFO.baseUrl}（${result.latencyMs}ms，状态 ${result.status}）`);
+    } else {
+      setConn(`连接失败 ${API_BASE_INFO.baseUrl}：${result.error}`);
+    }
+  };
 
   async function submit() {
     if (!email.trim() || !password) {
@@ -49,6 +64,11 @@ export function LoginScreen({ onLoggedIn }: { onLoggedIn: (user: User) => void }
       <Text style={styles.sub}>原生客户端 · 同一账号与云端数据</Text>
 
       <View style={styles.card}>
+        <Text style={styles.server}>{API_BASE_INFO.baseUrl}</Text>
+        {conn ? <Text style={styles.conn}>{conn}</Text> : null}
+        <Pressable onPress={testConnection} disabled={probing}>
+          <Text style={styles.probe}>{probing ? "检测中…" : "检测服务器连接"}</Text>
+        </Pressable>
         <Text style={styles.label}>邮箱</Text>
         <TextInput
           style={styles.input}
@@ -92,6 +112,9 @@ export function LoginScreen({ onLoggedIn }: { onLoggedIn: (user: User) => void }
 }
 
 const styles = StyleSheet.create({
+  server: { color: theme.textDim, fontSize: 12, marginBottom: 4 },
+  conn: { color: theme.textDim, fontSize: 12, marginBottom: 6 },
+  probe: { color: theme.accent, fontSize: 13, marginBottom: 10 },
   root: { flex: 1, backgroundColor: theme.bg, justifyContent: "center", padding: 24 },
   brand: { color: theme.text, fontSize: 32, fontWeight: "700", textAlign: "center" },
   sub: { color: theme.textDim, fontSize: 13, textAlign: "center", marginTop: 8, marginBottom: 28 },
