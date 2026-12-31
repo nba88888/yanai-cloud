@@ -1,0 +1,32 @@
+[Unit]
+Description=YanAI Web (Next.js, 127.0.0.1:3001)
+Documentation=https://github.com/nba88888/yanai-cloud
+After=network-online.target
+# 与小贝客服网、盐AI 后端完全独立：独立单元、独立用户、独立工作目录
+# 仅先后顺序上依赖网络，不依赖小贝的任何单元
+
+[Service]
+Type=simple
+User=yanai
+Group=yanai
+WorkingDirectory=/opt/yanai/frontend
+Environment=HOST=127.0.0.1
+Environment=PORT=3001
+# 生产构建期已注入 NEXT_PUBLIC_BASE_PATH=/yanai（构建期内联，运行期无需再读）
+ExecStart=/opt/yanai/frontend/node_modules/.bin/next start -p 3001 -H 127.0.0.1
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=always
+RestartSec=3
+TimeoutStopSec=20
+KillSignal=SIGINT
+
+# 基础加固
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/log/yanai
+LimitNOFILE=65535
+
+[Install]
+WantedBy=multi-user.target

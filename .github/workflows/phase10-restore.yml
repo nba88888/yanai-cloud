@@ -26,8 +26,13 @@ jobs:
       - name: 前端单元测试（刷新恢复纯函数）
         working-directory: frontend
         run: npm run test:unit
-      - name: 前端生产构建
+      - name: 前端生产构建（根路径默认模式）
         working-directory: frontend
+        run: npm run build
+      - name: 前端生产构建（/yanai 子路径模式）
+        working-directory: frontend
+        env:
+          NEXT_PUBLIC_BASE_PATH: /yanai
         run: npm run build
 
   backend-pytest:

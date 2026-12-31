@@ -1,0 +1,53 @@
+# 盐AI 子路径入口 · Caddy 反向代理片段（与小贝客服网共用同一台 VPS、同一域名）
+#
+# 挂载位置：把本片段内容粘贴到现有站点块内（例如 `xiaobei.wang { ... }`），
+# 不要新建独立站点块，不要覆盖小贝已有的反代、安全头与压缩配置。
+# 若 www / IP 直连块也要暴露盐AI，需在对应块内各粘贴一份。
+#
+# 端口约定（均只监听 127.0.0.1，外部不可直连）：
+#   前端 Next.js  : 127.0.0.1:3001   （独立于小贝 gunicorn 占用的 3000）
+#   后端 FastAPI  : 127.0.0.1:8000
+#
+# 路径约定：
+#   页面/静态资源  https://xiaobei.wang/yanai/
+#   后端 API       https://xiaobei.wang/yanai/backend/api/v1/...
+#   健康检查       https://xiaobei.wang/yanai/health
+#
+# 接入后必须：caddy validate → caddy reload（平滑重载，不断开小贝现有连接）。
+
+# /yanai（无尾斜杠）→ /yanai/ 301
+redir /yanai /yanai/ 301
+
+# 后端 API：剥离 /yanai/backend 前缀后转发，后端收到 /api/v1/...
+handle_path /yanai/backend/* {
+	reverse_proxy 127.0.0.1:8000 {
+		header_up X-Forwarded-Proto {scheme}
+		header_up X-Real-IP {remote}
+		header_up X-Forwarded-For {remote}
+		# SSE 流式对话：关闭缓冲，避免 token 攒到最后一次性吐出
+		flush_interval -1
+	}
+}
+
+# 后端健康检查（后端根路径 /health）
+handle_path /yanai/health/* {
+	reverse_proxy 127.0.0.1:8000 {
+		header_up X-Forwarded-Proto {scheme}
+	}
+}
+
+# 前端 Next.js：保留完整 /yanai/ 路径交给 Next（basePath 已配为 /yanai）
+handle /yanai/* {
+	reverse_proxy 127.0.0.1:3001 {
+		header_up X-Forwarded-Proto {scheme}
+		header_up X-Real-IP {remote}
+		header_up X-Forwarded-For {remote}
+	}
+}
+
+# 说明：
+# 1. 小贝原有 /、/api/visitor/*、/uploads/*、/emojis/* 等路由不受影响；
+#    盐AI 只认领 /yanai 与 /yanai/backend 前缀，不会误代理到小贝。
+# 2. 本片段不含 TLS、证书、安全头、压缩配置——这些沿用小贝现有站点块的既有设置。
+# 3. 上传体积上限沿用站点块现有 client_max_body_size；如需单独调大，只在本片段内加：
+#    request_body { max_size 50MB }

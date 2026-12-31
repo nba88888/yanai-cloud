@@ -1,5 +1,8 @@
-// 默认走 Next 同源代理 /backend，避免浏览器跨域；如需直连后端可用环境变量覆盖
-const BASE = process.env.NEXT_PUBLIC_API_BASE_URL || "/backend";
+// 默认走 Next 同源代理 /backend，避免浏览器跨域；如需直连后端可用环境变量覆盖。
+// 子路径部署（NEXT_PUBLIC_BASE_PATH=/yanai）时，API 前缀自动拼成 /yanai/backend，
+// 由反向代理按前缀转发到后端；不设 BASE_PATH 时保持根路径 /backend 不变。
+const BASE_PATH = (process.env.NEXT_PUBLIC_BASE_PATH || "").replace(/\/+$/, "");
+const BASE = process.env.NEXT_PUBLIC_API_BASE_URL || (BASE_PATH ? `${BASE_PATH}/backend` : "/backend");
 
 export type User = { id: number; email: string; display_name: string; created_at: string };
 export type AuthResult = { user: User; csrf_token: string; expires_in: number; session_id: number };
