@@ -117,6 +117,32 @@ jobs:
       - name: Expo prebuild (ios)
         run: npx expo prebuild --platform ios --no-install --clean
 
+      - name: Patch fmt pod for new clang (consteval 兼容)
+        working-directory: mobile
+        run: |
+          python3 - <<'PYEOF'
+          path = "ios/Podfile"
+          src = open(path).read()
+          inject = """
+            installer.pods_project.targets.each do |target|
+              if target.name == 'fmt'
+                target.build_configurations.each do |config|
+                  defs = config.build_settings['GCC_PREPROCESSOR_DEFINITIONS'] || ['$(inherited)']
+                  defs = [defs] if defs.is_a?(String)
+                  defs += ['FMT_USE_CONSTEVAL=0', 'FMT_CONSTEVAL=']
+                  config.build_settings['GCC_PREPROCESSOR_DEFINITIONS'] = defs.uniq
+                end
+              end
+            end
+          """
+          marker = "  post_install do |installer|"
+          assert marker in src, "Podfile 缺少 post_install 钩子"
+          src = src.replace(marker, marker + inject, 1)
+          open(path, "w").write(src)
+          print("fmt 补丁已注入")
+          PYEOF
+          grep -n "FMT_USE_CONSTEVAL" ios/Podfile
+
       - name: CocoaPods install
         working-directory: mobile/ios
         run: pod install --repo-update
