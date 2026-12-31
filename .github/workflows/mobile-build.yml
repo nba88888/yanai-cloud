@@ -131,6 +131,7 @@ jobs:
                   defs = [defs] if defs.is_a?(String)
                   defs += ['FMT_USE_CONSTEVAL=0', 'FMT_CONSTEVAL=']
                   config.build_settings['GCC_PREPROCESSOR_DEFINITIONS'] = defs.uniq
+                  config.build_settings['CLANG_CXX_LANGUAGE_STANDARD'] = 'c++17'
                 end
               end
             end
@@ -146,6 +147,23 @@ jobs:
       - name: CocoaPods install
         working-directory: mobile/ios
         run: pod install --repo-update
+
+      - name: Verify fmt build settings applied
+        working-directory: mobile
+        run: |
+          set -euo pipefail
+          echo "--- Podfile 片段 ---"
+          grep -n "CLANG_CXX_LANGUAGE_STANDARD" ios/Podfile || { echo "::error::Podfile 未注入 C++17 设置"; exit 1; }
+          echo "--- Pods 工程实际设置 ---"
+          python3 - <<'PYEOF'
+          import re, sys
+          pbx = open("ios/Pods/Pods.xcodeproj/project.pbxproj").read()
+          # 找到 fmt target 对应的 build configuration 区块，确认 c++17 已写入
+          hits = [m.start() for m in re.finditer(r'CLANG_CXX_LANGUAGE_STANDARD = "?c\+\+17"?', pbx)]
+          print("c++17 设置出现次数:", len(hits))
+          if not hits:
+              sys.exit("fmt 未使用 c++17，编译参数未生效")
+          PYEOF
 
       - name: Build unsigned app
         working-directory: mobile/ios
