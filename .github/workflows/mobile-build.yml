@@ -78,7 +78,7 @@ jobs:
           if [ -n "${HOST}" ]; then
             grep -aq "$HOST" "$BUNDLE" && echo "OK: bundle 内含正式域名 $HOST"
           else
-            grep -aq "配置盐AI 服务器" "$BUNDLE" && echo "OK: bundle 内含服务器配置页，未内置任何默认地址"
+            grep -aq "yanai.api_base" "$BUNDLE" && echo "OK: bundle 内含服务器配置页，未内置任何默认地址"
           fi
           unzip -q -o app/build/outputs/apk/release/app-release.apk 'AndroidManifest.xml' -d /tmp/apkcheck
           echo "manifest extracted"
