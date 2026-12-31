@@ -53,6 +53,24 @@ function defaultLoopback(): string {
   }) as string;
 }
 
+/**
+ * 决定“当前实际使用的服务器地址”。
+ * 优先级：运行时配置（用户在首屏填写并存入 SecureStore）> 构建期注入 > 开发环境兜底。
+ * 非开发环境且两者都没有时返回空字符串 —— release 包绝不隐式退回回环地址。
+ */
+export function resolveRuntimeBase(
+  runtimeBase: string | null,
+  envBase: string,
+  isDev: boolean,
+  devFallback: () => string = defaultLoopback,
+): string {
+  if (runtimeBase) return normalizeBase(runtimeBase);
+  const buildBase = normalizeBase(envBase ?? "");
+  if (buildBase) return buildBase;
+  if (isDev) return devFallback();
+  return "";
+}
+
 export function resolveApiBase(env: Record<string, string | undefined>): ApiBaseInfo {
   const raw = env.EXPO_PUBLIC_API_BASE ?? "";
   if (raw.trim()) {

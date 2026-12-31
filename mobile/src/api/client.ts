@@ -13,6 +13,7 @@ import {
   validateServerBase,
   probeConnection,
   resolveApiBase,
+  resolveRuntimeBase,
   type ApiBaseInfo,
   type ConnectionProbeResult,
 } from "./config";
@@ -39,10 +40,7 @@ let runtimeBase: string | null = null;
 
 /** 当前生效的服务器地址：运行时配置优先，其次构建期注入；开发环境才允许回环兜底。 */
 export function apiBase(): string {
-  if (runtimeBase) return runtimeBase;
-  if (BUILD_BASE) return BUILD_BASE;
-  if (IS_DEV) return resolveApiBase({}).baseUrl;
-  return "";
+  return resolveRuntimeBase(runtimeBase, BUILD_BASE, IS_DEV, () => resolveApiBase({}).baseUrl);
 }
 
 export function apiBaseInfo(): ApiBaseInfo {
