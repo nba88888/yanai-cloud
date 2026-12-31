@@ -25,7 +25,7 @@ ALL_TABLES = (
     "users, conversations, messages, user_devices, user_sessions, login_throttle, security_events, "
     "model_usage, memories, memory_settings, memory_audit, knowledge_files, knowledge_chunks, user_preferences, "
     "device_pair_codes, device_agents, device_tasks, sources, evidence, answer_claims, "
-    "email_login_codes, email_magic_links"
+    "email_login_codes, email_magic_links, device_transfer_requests"
 )
 
 

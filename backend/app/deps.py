@@ -26,7 +26,8 @@ def _bearer_token(request: Request) -> str | None:
 
 
 def get_current_session(db: DbSession, request: Request) -> tuple[User, UserSession]:
-    token = request.cookies.get(ACCESS_COOKIE) or _bearer_token(request)
+    # 显式 Authorization: Bearer 优先：原生客户端与网页同域并存时，以客户端主动送来的令牌为准
+    token = _bearer_token(request) or request.cookies.get(ACCESS_COOKIE)
     if not token:
         raise _unauthorized("未登录或登录已过期")
     payload = decode_access_token(token)

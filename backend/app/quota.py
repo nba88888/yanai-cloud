@@ -84,11 +84,21 @@ def usage_snapshot(db: Session, user_id: int) -> dict:
     }
 
 
+def is_unlimited(db: Session, user_id: int) -> bool:
+    """创始人终身免费：不受免费额度限制，但仍照常记录真实用量供内部成本统计。"""
+    from app.models import User
+
+    role = db.scalar(select(User.role).where(User.id == user_id))
+    return role == "founder"
+
+
 def chat_budget_problem(db: Session, user_id: int) -> str | None:
     """聊天前的额度闸门：返回中文原因表示拒绝，返回 None 表示放行。
 
     注意：这里只读计量数据，不发起任何模型调用，也不会触发任何付费行为。
     """
+    if is_unlimited(db, user_id):
+        return None
     daily = daily_model_usage(db, user_id)
     if daily["calls"] >= FREE_TIER["daily_calls"]:
         return "今天的免费对话次数已用完，明天 0 点自动恢复。当前不会产生任何费用。"
@@ -98,6 +108,8 @@ def chat_budget_problem(db: Session, user_id: int) -> str | None:
 
 
 def upload_budget_problem(db: Session, user_id: int, extra_bytes: int) -> str | None:
+    if is_unlimited(db, user_id):
+        return None
     store = storage_usage(db, user_id)
     if store["files"] >= FREE_TIER["file_count"]:
         return "免费文件数量已达上限，可先删除不再需要的文件再上传。"

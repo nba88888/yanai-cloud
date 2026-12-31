@@ -21,6 +21,9 @@ _CSRF_EXEMPT = {
     "/api/v1/auth/email/verify",
     "/api/v1/auth/email/link",
     "/api/v1/auth/email/link/verify",
+    "/api/v1/founder/init",
+    "/api/v1/auth/device-transfer/request",
+    "/api/v1/auth/device-transfer/claim",  # 初始化接口自带一次性口令，此时没有任何 Cookie 会话
 }
 _UNSAFE = {"POST", "PUT", "PATCH", "DELETE"}
 
@@ -62,9 +65,12 @@ class CSRFMiddleware(BaseHTTPMiddleware):
             # 这种情况同样没有"浏览器自动带 Cookie"的风险，可以跳过双提交
             is_native_refresh = bool(request.headers.get("x-refresh-token"))
             is_reserved_oauth = request.url.path.startswith("/api/v1/auth/oauth/")
+            # 设备迁移接口凭一次性口令 + 认领密匙，不走 Cookie 会话，因此不适用双提交
+            is_device_transfer = request.url.path.startswith("/api/v1/auth/device-transfer/")
             if (
                 request.url.path not in _CSRF_EXEMPT
                 and not is_reserved_oauth
+                and not is_device_transfer
                 and not is_agent_api
                 and not is_bearer
                 and not is_native_refresh

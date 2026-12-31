@@ -31,6 +31,11 @@ class User(Base):
     display_name: Mapped[str] = mapped_column(String(64), nullable=False, default="盐AI用户")
     # 访客标记：升级正式账号时同一行原地更新，聊天/记忆/文件外键不变，因此天然不丢数据
     is_guest: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=sa_text("false"))
+    # 角色：user（普通用户）/ admin（创始人授权管理员）/ founder（唯一超级管理员）
+    # 只能由 founder 初始化接口或创始人授予/撤销，普通注册永远拿不到 admin 以上
+    role: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="user", server_default=sa_text("'user'"), index=True
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
     conversations: Mapped[list["Conversation"]] = relationship(
@@ -98,6 +103,32 @@ class UserDevice(Base):
     )
 
     user: Mapped[User] = relationship(back_populates="devices")
+
+
+class DeviceTransferRequest(Base):
+    """匿名身份跨设备迁移请求：旧设备扫码授权，新设备凭认领密匙换取会话。"""
+
+    __tablename__ = "device_transfer_requests"
+    __table_args__ = (
+        Index("ux_device_transfer_code_hash", "code_hash", unique=True),
+        Index("ix_device_transfer_status_created", "status", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    code_hash: Mapped[str] = mapped_column(String(64), nullable=False)  # 一次性口令的 HMAC
+    claim_hash: Mapped[str] = mapped_column(String(64), nullable=False)  # 新设备认领密匙的 HMAC
+    device_name: Mapped[str] = mapped_column(String(64), nullable=False, default="新设备")
+    platform: Mapped[str] = mapped_column(String(16), nullable=False, default="unknown")
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="pending")  # pending/approved/claimed/expired
+    approved_by_user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    session_id: Mapped[int | None] = mapped_column(
+        ForeignKey("user_sessions.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class UserSession(Base):

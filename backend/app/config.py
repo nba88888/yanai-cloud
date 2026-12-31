@@ -1,7 +1,7 @@
 import logging
 import secrets
 
-from pydantic import field_validator
+from pydantic import AliasChoices, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 logger = logging.getLogger("yanai.config")
@@ -35,6 +35,8 @@ class Settings(BaseSettings):
     smtp_from: str = ""
     smtp_starttls: bool = True
     magic_link_base_url: str = "https://app.yanai.local/auth/link"
+    # 创始人一次性初始化口令：只能从环境变量提供，代码里不留默认值；未配置则接口返回 503
+    founder_init_token: str = Field(default="", validation_alias=AliasChoices("YANAI_FOUNDER_INIT_TOKEN", "FOUNDER_INIT_TOKEN"))
     login_max_failures: int = 5
     login_lock_minutes: int = 5
     cookie_secure: bool | None = None  # 默认按 environment 自动判断

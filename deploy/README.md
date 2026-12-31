@@ -125,3 +125,28 @@ sudo rm -f /etc/nginx/sites-enabled/yanai-api.conf && sudo nginx -t && sudo syst
 未内置任何示例域名           未生成"内置正式地址"的正式安装包（等你的域名）
 未改动小贝客服网配置         只写了隔离要求文档
 ```
+
+## 第十四阶段新增：邮件登录与免费额度
+
+生产环境必须补齐的环境变量（模板已写入 `deploy/env/production.env.example`）：
+
+```
+SMTP_HOST / SMTP_PORT / SMTP_USERNAME / SMTP_PASSWORD / SMTP_FROM / SMTP_STARTTLS
+MAGIC_LINK_BASE_URL    邮件里登录链接的落地地址，必须是你自己的正式 HTTPS 域名
+EMAIL_CODE_TTL_SECONDS 验证码有效期，默认 600
+EMAIL_SEND_MAX_PER_WINDOW 同一邮箱 15 分钟内最多发送封数，默认 5
+```
+
+不配置 SMTP 时生产环境会直接拒绝发信（HTTP 503），不会出现"显示已发送但用户收不到"的假成功。
+
+免费额度默认值（`backend/app/quota.py` 的 `FREE_TIER`，直接改代码即可调整）：
+
+```
+每日 Token 120,000 / 每日调用 300 次
+存储 500MB / 文件 200 个 / 记忆 2000 条
+```
+
+额度用尽只返回中文提示并在次日 0 点自动恢复，不自动购买、不切换到付费模型。
+
+数据库迁移新增一张表结构变更（`b3f7c2d81e4a`）：users 允许无邮箱无密码 + is_guest，
+新增 email_login_codes、email_magic_links。bootstrap.sh 里的 `alembic upgrade head` 会自动带上。

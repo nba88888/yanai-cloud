@@ -7,6 +7,9 @@ from app.auth_cookies import CSRFMiddleware
 from app.config import settings
 from app.db import SessionLocal, ping
 from app.routers import (
+    device_transfer as device_transfer_router,
+    founder as founder_router,
+    account,
     agent as agent_router,
     auth,
     chat,
@@ -48,6 +51,9 @@ app.include_router(preferences.router)
 app.include_router(devices_router.router)
 app.include_router(agent_router.router)
 app.include_router(sources_router.router)
+app.include_router(founder_router.router)
+app.include_router(device_transfer_router.router)
+app.include_router(account.router)
 
 
 @app.get("/api/v1")
