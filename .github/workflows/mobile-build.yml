@@ -97,6 +97,8 @@ jobs:
   ios:
     name: ios-unsigned-ipa
     runs-on: macos-latest
+    env:
+      EXPO_PUBLIC_API_BASE: ${{ vars.YANAI_API_BASE }}
     timeout-minutes: 45
     continue-on-error: true
     defaults:
@@ -113,6 +115,19 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Require production API base
+        working-directory: mobile
+        run: |
+          if [ -z "${EXPO_PUBLIC_API_BASE}" ]; then
+            echo "::error::未配置仓库变量 YANAI_API_BASE，未签名 IPA 不允许内置 localhost，构建终止。"
+            exit 1
+          fi
+          case "$EXPO_PUBLIC_API_BASE" in
+            *localhost*|*127.0.0.1*|*10.0.2.2*|*0.0.0.0*)
+              echo "::error::YANAI_API_BASE 指向回环地址，构建终止。"; exit 1;;
+          esac
+          echo "API base = $EXPO_PUBLIC_API_BASE"
 
       - name: Expo prebuild (ios)
         run: npx expo prebuild --platform ios --no-install --clean
@@ -261,6 +276,18 @@ jobs:
           path: mobile/ios/xcodebuild.log
           retention-days: 7
           if-no-files-found: warn
+
+      - name: Verify IPA carries production API host
+        working-directory: mobile/ios
+        run: |
+          set -euo pipefail
+          HOST=$(python3 -c "import os,urllib.parse;print(urllib.parse.urlparse(os.environ['EXPO_PUBLIC_API_BASE']).hostname)")
+          rm -rf /tmp/ipacheck && mkdir -p /tmp/ipacheck
+          unzip -q -o build/Build/Products/Release-iphoneos/*.app/main.jsbundle -d /tmp/ipacheck
+          grep -aq "$HOST" /tmp/ipacheck/main.jsbundle && echo "OK: bundle 内含正式域名 $HOST"
+          if grep -aq '127.0.0.1:8000\|10.0.2.2:8000' /tmp/ipacheck/main.jsbundle; then
+            echo "::error::IPA 内仍含回环地址，判为不合格包。"; exit 1
+          fi
 
       - name: Package unsigned ipa
         working-directory: mobile/ios

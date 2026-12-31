@@ -6,18 +6,32 @@
     "orientation": "portrait",
     "scheme": "yanai",
     "userInterfaceStyle": "dark",
-    "splash": { "backgroundColor": "#0b0d12", "resizeMode": "contain" },
+    "splash": {
+      "backgroundColor": "#0b0d12",
+      "resizeMode": "contain"
+    },
     "ios": {
       "bundleIdentifier": "com.yanai.mobile",
       "buildNumber": "1",
       "supportsTablet": true,
-      "infoPlist": { "NSAppTransportSecurity": { "NSAllowsArbitraryLoads": true } }
+      "infoPlist": {
+        "NSAppTransportSecurity": {
+          "NSAllowsArbitraryLoads": true
+        },
+        "NSCameraUsageDescription": "盐AI 需要使用相机拍摄照片并发送给 AI 分析。",
+        "NSPhotoLibraryUsageDescription": "盐AI 需要访问相册以选择图片、视频并上传分析。",
+        "NSMicrophoneUsageDescription": "盐AI 需要使用麦克风录制语音消息与实时语音对话。"
+      }
     },
     "android": {
       "package": "com.yanai.mobile",
       "versionCode": 1,
-      "adaptiveIcon": { "backgroundColor": "#0b0d12" },
-      "permissions": ["android.permission.INTERNET"]
+      "adaptiveIcon": {
+        "backgroundColor": "#0b0d12"
+      },
+      "permissions": [
+        "android.permission.INTERNET"
+      ]
     },
     "extra": {
       "apiBase": "http://10.0.2.2:8000"
