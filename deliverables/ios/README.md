@@ -2,9 +2,10 @@
 
 ## 一、文件与下载
 - 直接下载（不是 ZIP）：`https://raw.githubusercontent.com/nba88888/yanai-cloud/product/mobile-foundation/deliverables/ios/yanai-0.1.0-unsigned.ipa`
-- 文件：`yanai-0.1.0-unsigned.ipa`，5,088,342 字节
-- SHA256：`5d181ff265ce1c22e41ddf9eb4b12153dab1acf9b081c5dd0488660639950258`
-- 构建来源：GitHub Actions run `52913741733` / job `163817107623`（macOS runner + Xcode 26.6，`CODE_SIGNING_ALLOWED=NO` 未签名构建）
+- 文件：`yanai-0.1.0-unsigned.ipa`，5,089,281 字节
+- SHA256：`61bbf57fa432551586909de18544644c3c7c4eceb982dfb87cdd19e0c076e39e`
+- 构建来源：GitHub Actions run `52926074443`（commit `52e0297`，macOS runner + Xcode 26.6，`CODE_SIGNING_ALLOWED=NO` 未签名构建，构建日志 0 条 error）
+- 完整构建日志：`build-log/xcodebuild-run52926074443.log.gz`（9.4 MB 原始日志压缩，评论见 GitHub Artifact `ios-xcodebuild-log`）
 
 ## 二、包内核验（解包读取 Info.plist，非日志推断）
 - 结构：`Payload/AI.app`，共 27 个文件
