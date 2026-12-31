@@ -22,7 +22,8 @@
         },
         "NSCameraUsageDescription": "盐AI 需要使用相机拍摄照片并发送给 AI 分析。",
         "NSPhotoLibraryUsageDescription": "盐AI 需要访问相册以选择图片、视频并上传分析。",
-        "NSMicrophoneUsageDescription": "盐AI 需要使用麦克风录制语音消息与实时语音对话。"
+        "NSMicrophoneUsageDescription": "盐AI 需要使用麦克风录制语音消息与实时语音对话。",
+        "NSFaceIDUsageDescription": "盐AI 使用面容 ID 快速解锁，不会读取或上传你的面部数据。"
       }
     },
     "android": {
@@ -43,6 +44,14 @@
       "shortName": "盐AI",
       "themeColor": "#0b1220",
       "backgroundColor": "#0b1220"
-    }
+    },
+    "plugins": [
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "盐AI 使用面容 ID 快速解锁，不会读取或上传你的面部数据。"
+        }
+      ]
+    ]
   }
 }
