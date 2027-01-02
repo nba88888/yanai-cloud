@@ -34,7 +34,14 @@ class Settings(BaseSettings):
     smtp_password: str = ""
     smtp_from: str = ""
     smtp_starttls: bool = True
-    magic_link_base_url: str = "https://app.yanai.local/auth/link"
+    # 对外 Web 访问基地址（环境变量 PUBLIC_WEB_URL）：如 https://<你的盐AI域名> 或统一入口 https://<域名>/yanai。
+    # 不配置时回退到 MAGIC_LINK_BASE_URL 或本地开发地址；生产环境登录链接强制 https。
+    public_web_url: str = ""
+    magic_link_base_url: str = ""
+    # Cookie 作用域：默认留空 = host-only（只发给当前主机，绝不发给同主域的兄弟子域如 kf.*）。
+    # 不要把 COOKIE_DOMAIN 设为 .xiaobei.wang 这类共享主域，否则盐AI Cookie 会被浏览器带往小贝站点。
+    cookie_domain: str = ""
+    cookie_path: str = "/"
     # 创始人一次性初始化口令：只能从环境变量提供，代码里不留默认值；未配置则接口返回 503
     # 设备迁移的安全阈值（与登录节流分开计数，互不影响）
     transfer_claim_max_attempts: int = 5          # 单个口令允许的错误认领次数
@@ -69,6 +76,36 @@ class Settings(BaseSettings):
             logger.warning("未配置 SECRET_KEY，开发环境已生成临时密钥；重启后旧令牌会失效")
             return generated
         return value
+
+    @field_validator("cookie_domain")
+    @classmethod
+    def _check_cookie_domain(cls, value: str) -> str:
+        clean = (value or "").strip()
+        if any(ch in clean for ch in (";", " ", "/", "\n", "\t")):
+            raise ValueError("COOKIE_DOMAIN 格式不合法")
+        return clean
+
+    @field_validator("cookie_path")
+    @classmethod
+    def _check_cookie_path(cls, value: str) -> str:
+        clean = (value or "/").strip() or "/"
+        if not clean.startswith("/") or any(ch in clean for ch in (";", " ", "\n", "\t")):
+            raise ValueError("COOKIE_PATH 必须以 / 开头且不含分号或空白")
+        return clean
+
+    @field_validator("public_web_url", "magic_link_base_url")
+    @classmethod
+    def _strip_url_slash(cls, value: str) -> str:
+        return (value or "").strip().rstrip("/")
+
+    @property
+    def effective_magic_link_base_url(self) -> str:
+        """登录链接基地址：显式 MAGIC_LINK_BASE_URL > PUBLIC_WEB_URL + /auth/link > 本地开发默认。"""
+        if self.magic_link_base_url:
+            return self.magic_link_base_url
+        if self.public_web_url:
+            return f"{self.public_web_url}/auth/link"
+        return "https://app.yanai.local/auth/link"
 
     @property
     def is_production(self) -> bool:

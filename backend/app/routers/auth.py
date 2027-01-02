@@ -260,11 +260,17 @@ def verify_email_code(
 def send_magic_link(payload: MagicLinkIn, db: DbSession):
     _require_mailer()
     email = payload.email.lower().strip()
+    base = settings.effective_magic_link_base_url
+    if settings.is_production and not base.lower().startswith("https://"):
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "未配置正式的 HTTPS 登录链接地址：请设置 PUBLIC_WEB_URL 或 MAGIC_LINK_BASE_URL 为 https:// 开头。",
+        )
     try:
         token = issue_magic_link(db, email)
     except PermissionError as exc:
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, str(exc)) from exc
-    url = f"{settings.magic_link_base_url}?token={token}"
+    url = f"{base}?token={token}"
     body = (
         "点击下面的链接即可直接登录盐AI，链接 15 分钟内有效、只能用一次：\n\n"
         f"{url}\n\n如果不是你本人操作，可以忽略这封邮件。"

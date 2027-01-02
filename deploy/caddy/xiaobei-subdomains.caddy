@@ -1,0 +1,137 @@
+# YAN AI 与 小贝客服网 独立子域名入口 · Caddy 配置模板（仅规划预留，未部署）
+#
+# 规划域名（默认值仅对应规划名，可用同名环境变量覆盖）：
+#   盐AI 前台/API      yanai.xiaobei.wang
+#   小贝客服网前台     kf.xiaobei.wang
+#   盐AI 后台接口      admin.yanai.xiaobei.wang
+#   小贝客服后台入口   admin.kf.xiaobei.wang
+#
+# 隔离红线：
+# 1. 四个站点块互相独立：各自站点地址、各自 HTTPS 证书、各自上游端口；
+#    不改动现有 xiaobei.wang 根域站点块，不改动小贝任何反代、安全头或压缩配置。
+# 2. 端口/上游全部只监听 127.0.0.1，可用环境变量覆盖（不写死对外 IP）：
+#    YANAI_WEB_UPSTREAM      默认 127.0.0.1:3001（盐AI Next.js）
+#    YANAI_BACKEND_UPSTREAM  默认 127.0.0.1:8000（盐AI FastAPI）
+#    KF_UPSTREAM             默认 127.0.0.1:3000（小贝客服网现有服务，原样转发）
+# 3. 域名也可由 Caddy 进程环境变量覆盖（Caddyfile 支持 {$变量:默认值} 语法）：
+#    YANAI_PUBLIC_DOMAIN / YANAI_ADMIN_DOMAIN / KF_PUBLIC_DOMAIN / KF_ADMIN_DOMAIN
+# 4. 本文件严禁写入小贝后台秘密路径（admin_path）、密码或任何密钥。
+# 5. HTTPS：Caddy 按各站点域名自动申请与续期独立证书；正式启用前须先将对应子域名
+#    A 记录指向服务器并开放 80/443，再执行 `caddy validate` 与 `caddy reload`（平滑重载，不断小贝连接）。
+# 6. 盐AI 若改回主域子路径统一入口（https://xiaobei.wang/yanai/），继续使用
+#    deploy/caddy/yanai-path-prefix.caddy，二者互斥选用，不要同时重复挂载。
+
+# ---- 1. 盐AI 前台 + API（前台域名） ----
+{$YANAI_PUBLIC_DOMAIN:yanai.xiaobei.wang} {
+	header {
+		X-Content-Type-Options nosniff
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+
+	# 原生 App（Bearer）直连 API：EXPO_PUBLIC_API_BASE=https://<前台域名> 即可用
+	handle /api/v1/* {
+		reverse_proxy {$YANAI_BACKEND_UPSTREAM:127.0.0.1:8000} {
+			header_up X-Forwarded-Proto {scheme}
+			header_up X-Real-IP {remote}
+			header_up X-Forwarded-For {remote}
+			# SSE 流式对话不缓冲
+			flush_interval -1
+		}
+	}
+
+	# Web 同源代理约定（NEXT_PUBLIC_API_BASE_URL 留空时前端请求 /backend/api/v1/...）
+	handle_path /backend/* {
+		reverse_proxy {$YANAI_BACKEND_UPSTREAM:127.0.0.1:8000} {
+			header_up X-Forwarded-Proto {scheme}
+			header_up X-Real-IP {remote}
+			header_up X-Forwarded-For {remote}
+			flush_interval -1
+		}
+	}
+
+	# 原生 App 连接检测请求 /health；保留原路径转发给后端
+	handle /health* {
+		reverse_proxy {$YANAI_BACKEND_UPSTREAM:127.0.0.1:8000} {
+			header_up X-Forwarded-Proto {scheme}
+		}
+	}
+
+	# 其余路径交给盐AI 自己的 Next.js 前端（构建时 NEXT_PUBLIC_BASE_PATH 留空）
+	handle {
+		reverse_proxy {$YANAI_WEB_UPSTREAM:127.0.0.1:3001} {
+			header_up X-Forwarded-Proto {scheme}
+			header_up X-Real-IP {remote}
+			header_up X-Forwarded-For {remote}
+		}
+	}
+}
+
+# ---- 2. 盐AI 后台独立入口（只放行创始人/管理员接口与必要认证接口） ----
+# 双重防线：反向代理只转发白名单前缀；后端 /api/v1/founder/* 仍强制 is_founder 角色校验与 CSRF/令牌认证。
+# 不在路径里嵌入任何“秘密前缀”（秘密路径易泄露且不可靠，权限由服务端角色决定）。
+# 如需再加一层网络隔离，可在服务器本地取消下面的 IP 白名单注释（不改动仓库文件）：
+# @not_admin_ip not remote_ip <你的固定办公IP>/32
+# respond @not_admin_ip 403
+{$YANAI_ADMIN_DOMAIN:admin.yanai.xiaobei.wang} {
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		X-Robots-Tag "noindex, nofollow"
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+
+	handle /api/v1/founder/* {
+		reverse_proxy {$YANAI_BACKEND_UPSTREAM:127.0.0.1:8000} {
+			header_up X-Forwarded-Proto {scheme}
+			header_up X-Real-IP {remote}
+			header_up X-Forwarded-For {remote}
+		}
+	}
+
+	# 后台页面登录/刷新会话所需的最小认证入口（自带限流与 CSRF 保护）
+	@auth_entry path /api/v1/auth/login /api/v1/auth/refresh /api/v1/auth/logout /api/v1/auth/me /api/v1/auth/email/code /api/v1/auth/email/verify /api/v1/auth/email/link /api/v1/auth/email/link/verify
+	handle @auth_entry {
+		reverse_proxy {$YANAI_BACKEND_UPSTREAM:127.0.0.1:8000} {
+			header_up X-Forwarded-Proto {scheme}
+			header_up X-Real-IP {remote}
+			header_up X-Forwarded-For {remote}
+		}
+	}
+
+	# 其余一切路径（普通聊天、文件、知识库、未列入的接口、探测扫描）一律 404，不暴露给后台域
+	handle {
+		respond "Not Found" 404
+	}
+}
+
+# ---- 3. 小贝客服网前台（独立项目、独立数据库、独立密钥） ----
+# 原样转发到小贝现有服务（默认 127.0.0.1:3000），不改写任何路径与 Cookie。
+# Caddy 的 reverse_proxy 原生支持 WebSocket / 长连接；文件上传沿用 Caddy 默认无额外限制。
+# 盐AI 的代码、数据库、密钥与本站点完全无关，绝不混用。
+{$KF_PUBLIC_DOMAIN:kf.xiaobei.wang} {
+	reverse_proxy {$KF_UPSTREAM:127.0.0.1:3000} {
+		header_up X-Forwarded-Proto {scheme}
+		header_up X-Real-IP {remote}
+		header_up X-Forwarded-For {remote}
+		flush_interval -1
+	}
+}
+
+# ---- 4. 小贝客服网后台独立入口 ----
+# 小贝后台的准入由小贝程序自身的 admin_path（秘密路径）+ 后台密码/登录限流负责。
+# 秘密路径只保存在小贝服务器的本地配置/环境变量里，绝不写进本文件或 Git 仓库：
+# 不知道秘密路径的外部访问者会被小贝程序按原逻辑拒绝（404/未授权）。
+# 启用后建议第一时间在服务器本地打开上面注释形式的 IP 白名单（仅针对后台域），进一步收敛暴露面。
+{$KF_ADMIN_DOMAIN:admin.kf.xiaobei.wang} {
+	header {
+		X-Robots-Tag "noindex, nofollow"
+	}
+
+	reverse_proxy {$KF_UPSTREAM:127.0.0.1:3000} {
+		header_up X-Forwarded-Proto {scheme}
+		header_up X-Real-IP {remote}
+		header_up X-Forwarded-For {remote}
+	}
+}

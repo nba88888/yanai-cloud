@@ -36,7 +36,8 @@ def _set(response: Response, key: str, value: str, max_age: int, http_only: bool
         httponly=http_only,
         secure=settings.secure_cookies,
         samesite="lax",
-        path="/",
+        path=settings.cookie_path,
+        domain=settings.cookie_domain or None,
     )
 
 
@@ -49,7 +50,14 @@ def set_auth_cookies(response: Response, access_token: str, refresh_token: str, 
 
 def clear_auth_cookies(response: Response) -> None:
     for key in (ACCESS_COOKIE, REFRESH_COOKIE, CSRF_COOKIE):
-        response.delete_cookie(key, path="/", secure=settings.secure_cookies, httponly=key != CSRF_COOKIE, samesite="lax")
+        response.delete_cookie(
+            key,
+            path=settings.cookie_path,
+            domain=settings.cookie_domain or None,
+            secure=settings.secure_cookies,
+            httponly=key != CSRF_COOKIE,
+            samesite="lax",
+        )
 
 
 class CSRFMiddleware(BaseHTTPMiddleware):
